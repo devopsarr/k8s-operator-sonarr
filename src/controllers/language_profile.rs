@@ -1,3 +1,7 @@
+// Language profile endpoints are deprecated upstream (Sonarr v4 replaced them with
+// custom formats); kept for Sonarr v3 compatibility.
+#![allow(deprecated)]
+
 use std::sync::Arc;
 
 use kube::api::{Api, Patch, PatchParams};
