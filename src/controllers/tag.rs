@@ -142,12 +142,9 @@ pub async fn get_sonarr_config(
         return Err(Error::SonarrInstanceNotReady(instance_ref.name.clone()));
     }
 
-    // Get URL
-    let url = instance
-        .status
-        .as_ref()
-        .and_then(|s| s.url.clone())
-        .ok_or(Error::SonarrInstanceNotReady(instance_ref.name.clone()))?;
+    // Always use the in-cluster Service: status.url is the external Ingress URL when
+    // an Ingress is enabled, which the operator may not be able to reach
+    let url = instance.internal_url(instance_namespace);
 
     // Get API key
     let api_key = get_api_key(client, instance_namespace, &instance).await?;
