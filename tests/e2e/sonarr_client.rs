@@ -434,6 +434,18 @@ pub struct DownloadClient {
     pub implementation: String,
     #[serde(default)]
     pub enable: bool,
+    #[serde(default)]
+    pub fields: Vec<serde_json::Value>,
+}
+
+impl DownloadClient {
+    /// Value of a provider field, e.g. `host`
+    pub fn field(&self, name: &str) -> Option<&serde_json::Value> {
+        self.fields
+            .iter()
+            .find(|f| f["name"] == name)
+            .and_then(|f| f.get("value"))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
