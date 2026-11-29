@@ -25,7 +25,7 @@ The operator manages **19 CRDs** in the `devopsarr.io/v1alpha1` API group:
 
 ### Profiles
 - **[SonarrQualityProfile](docs/api/crd-reference.md#sonarrqualityprofile)** - Quality profiles for downloads
-- **[SonarrLanguageProfile](docs/api/crd-reference.md#sonarrlanguageprofile)** - Language preferences
+- **[SonarrLanguageProfile](docs/api/crd-reference.md#sonarrlanguageprofile)** - Language preferences (Sonarr v3 only; deprecated upstream, use custom formats on v4)
 - **[SonarrDelayProfile](docs/api/crd-reference.md#sonarrdelayprofile)** - Delay settings for releases
 
 ### Integrations

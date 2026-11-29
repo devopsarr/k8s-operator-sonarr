@@ -132,11 +132,11 @@ async fn reconcile_apply(series: Arc<SonarrSeries>, ctx: Arc<Context>) -> Result
         episode_count: stats.and_then(|s| s.episode_count),
         episode_file_count: stats.and_then(|s| s.episode_file_count),
         percent_complete: stats.and_then(|s| s.percent_of_episodes),
-        next_airing: sonarr_series.next_airing.flatten().map(|d| d.to_string()),
+        next_airing: sonarr_series.next_airing.flatten().map(|d| d.to_rfc3339()),
         previous_airing: sonarr_series
             .previous_airing
             .flatten()
-            .map(|d| d.to_string()),
+            .map(|d| d.to_rfc3339()),
         network: sonarr_series.network.flatten(),
         series_status: sonarr_series.status.map(|s| format!("{:?}", s)),
     };
