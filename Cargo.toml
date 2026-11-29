@@ -55,6 +55,7 @@ base64 = "0.22"
 assert-json-diff = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
 anyhow = "1"
+http = "1"
 
 [[bin]]
 name = "sonarr-operator"

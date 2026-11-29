@@ -7,12 +7,12 @@
 use crate::common::*;
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
 use k8s_openapi::api::core::v1::{
-    Container, ContainerPort, EnvVar, PodSpec, PodTemplateSpec, Probe, Secret, Service,
+    Container, ContainerPort, EnvVar, Pod, PodSpec, PodTemplateSpec, Probe, Secret, Service,
     ServicePort, ServiceSpec, TCPSocketAction,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use kube::api::{Api, DeleteParams, Patch, PatchParams};
+use kube::api::{Api, DeleteParams, ListParams, LogParams, Patch, PatchParams};
 use sonarr_operator::crds::download_client::{DownloadClientConfig, DownloadClientType};
 use sonarr_operator::crds::*;
 use std::collections::BTreeMap;
@@ -83,6 +83,9 @@ async fn deploy_transmission(client: &kube::Client) {
             ..Default::default()
         },
         spec: Some(ServiceSpec {
+            // Headless: the DNS name resolves straight to the ready pod, so Sonarr does not
+            // depend on kube-proxy programming a new ClusterIP
+            cluster_ip: Some("None".to_string()),
             selector: Some(labels),
             ports: Some(vec![ServicePort {
                 port: 9091,
@@ -105,23 +108,59 @@ async fn deploy_transmission(client: &kube::Client) {
         .await
         .expect("Failed to create Transmission service");
 
-    tokio::time::timeout(Duration::from_secs(180), async {
+    // Pod readiness alone is not enough: wait until the RPC endpoint answers through the
+    // Service (Transmission replies 401 to unauthenticated requests)
+    let mut last = String::new();
+    let reachable = tokio::time::timeout(Duration::from_secs(240), async {
         loop {
-            let ready = deployments
-                .get(TRANSMISSION)
-                .await
-                .ok()
-                .and_then(|d| d.status)
-                .and_then(|s| s.ready_replicas)
-                .unwrap_or(0);
-            if ready > 0 {
-                return;
+            match transmission_rpc_status(client).await {
+                Ok(401) | Ok(409) => return,
+                Ok(code) => last = format!("HTTP {code}"),
+                Err(e) => last = e.to_string(),
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     })
-    .await
-    .expect("Transmission did not become ready");
+    .await;
+    if reachable.is_err() {
+        panic!(
+            "Transmission RPC not reachable through its Service (last: {last})\n{}",
+            transmission_diagnostics(client).await
+        );
+    }
+}
+
+async fn transmission_rpc_status(client: &kube::Client) -> Result<u16, kube::Error> {
+    let request = http::Request::get(format!(
+        "/api/v1/namespaces/{E2E_NAMESPACE}/services/{TRANSMISSION}:9091/proxy/transmission/rpc"
+    ))
+    .body(kube::client::Body::from(Vec::new()))
+    .expect("valid request");
+    Ok(client.send(request).await?.status().as_u16())
+}
+
+async fn transmission_diagnostics(client: &kube::Client) -> String {
+    let pods: Api<Pod> = Api::namespaced(client.clone(), E2E_NAMESPACE);
+    let mut out = String::new();
+    let list = pods
+        .list(&ListParams::default().labels(&format!("app={TRANSMISSION}")))
+        .await;
+    for pod in list.map(|l| l.items).unwrap_or_default() {
+        let name = pod.metadata.name.clone().unwrap_or_default();
+        out.push_str(&format!("pod {name} status: {:?}\n", pod.status));
+        let logs = pods
+            .logs(
+                &name,
+                &LogParams {
+                    tail_lines: Some(50),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_or_else(|e| format!("<no logs: {e}>"));
+        out.push_str(&format!("pod {name} logs:\n{logs}\n"));
+    }
+    out
 }
 
 async fn remove_transmission(client: &kube::Client) {
