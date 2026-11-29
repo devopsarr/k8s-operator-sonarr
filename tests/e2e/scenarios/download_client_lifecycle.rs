@@ -53,6 +53,13 @@ async fn deploy_transmission(client: &kube::Client) {
                         env: Some(vec![
                             env("USER", TRANSMISSION_USER),
                             env("PASS", TRANSMISSION_PASSWORD),
+                            // Image defaults differ between builds; allow in-cluster callers
+                            // and the Service hostname explicitly
+                            env("WHITELIST", "*.*.*.*"),
+                            env(
+                                "HOST_WHITELIST",
+                                &format!("{TRANSMISSION}.{E2E_NAMESPACE}.svc.cluster.local"),
+                            ),
                         ]),
                         ports: Some(vec![ContainerPort {
                             container_port: 9091,
