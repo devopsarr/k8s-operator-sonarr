@@ -18,6 +18,8 @@ pub const TEST_NAMESPACE: &str = "sonarr-operator-test";
 
 /// Create a test client from the current kubeconfig context
 pub async fn test_client() -> Client {
+    // Same rustls provider the operator installs in main.rs; ignore "already installed"
+    let _ = rustls::crypto::ring::default_provider().install_default();
     Client::try_default()
         .await
         .expect("Failed to create Kubernetes client - is your kubeconfig configured?")

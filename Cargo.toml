@@ -53,7 +53,7 @@ base64 = "0.22"
 
 [dev-dependencies]
 assert-json-diff = "2"
-reqwest = { version = "0.13", features = ["json", "query"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
 anyhow = "1"
 
 [[bin]]

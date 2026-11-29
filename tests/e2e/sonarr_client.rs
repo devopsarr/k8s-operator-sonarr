@@ -17,6 +17,8 @@ pub struct SonarrTestClient {
 impl SonarrTestClient {
     /// Create a new Sonarr test client
     pub fn new(base_url: &str, api_key: &str) -> Result<Self> {
+        // Same rustls provider the operator installs in main.rs; ignore "already installed"
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let mut headers = HeaderMap::new();
         headers.insert("X-Api-Key", HeaderValue::from_str(api_key)?);
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
