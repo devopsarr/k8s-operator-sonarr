@@ -142,12 +142,15 @@ async fn reconcile_apply(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Act
 }
 
 /// Reconcile on cleanup (delete)
-async fn reconcile_cleanup(instance: Arc<Sonarr>, _ctx: Arc<Context>) -> Result<Action> {
-    info!(
-        "Cleaning up Sonarr: {}/{}",
+async fn reconcile_cleanup(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Action> {
+    let instance_key = format!(
+        "{}/{}",
         instance.namespace().unwrap_or_default(),
         instance.name_any()
     );
+    info!("Cleaning up Sonarr: {}", instance_key);
+
+    ctx.sonarr_client_factory.invalidate(&instance_key).await;
 
     // Resources are cleaned up automatically via owner references
     Ok(Action::await_change())
