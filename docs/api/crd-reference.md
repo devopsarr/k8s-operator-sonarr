@@ -6766,6 +6766,13 @@ Monitor type for adding series
         </tr>
     </thead>
     <tbody><tr>
+        <td><b>added</b></td>
+        <td>string</td>
+        <td>
+          When the series was added to Sonarr (RFC 3339)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b><a href="#sonarrseriesstatusconditionsindex">conditions</a></b></td>
         <td>[]object</td>
         <td>
@@ -6793,12 +6800,26 @@ Monitor type for adding series
         </td>
         <td>false</td>
       </tr><tr>
+        <td><b>firstAired</b></td>
+        <td>string</td>
+        <td>
+          First air date (RFC 3339)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b>id</b></td>
         <td>integer</td>
         <td>
           Sonarr Series ID<br/>
           <br/>
             <i>Format</i>: int32<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>lastAired</b></td>
+        <td>string</td>
+        <td>
+          Last air date (RFC 3339)<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -6812,7 +6833,7 @@ Monitor type for adding series
         <td><b>nextAiring</b></td>
         <td>string</td>
         <td>
-          Next airing date<br/>
+          Next airing date (RFC 3339)<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -6838,7 +6859,7 @@ Monitor type for adding series
         <td><b>previousAiring</b></td>
         <td>string</td>
         <td>
-          Previous airing date<br/>
+          Previous airing date (RFC 3339)<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7014,7 +7035,7 @@ This CRD creates:
         <td>
           Sonarr application configuration (config.xml settings)<br/>
           <br/>
-            <i>Default</i>: map[analyticsEnabled:<nil> authenticationMethod:<nil> authenticationRequired:<nil> bindAddress:<nil> initContainerImage:<nil> instanceName:<nil> logLevel:<nil> urlBase:<nil>]<br/>
+            <i>Default</i>: map[allowedHosts:<nil> analyticsEnabled:<nil> applicationUrl:<nil> authenticationMethod:<nil> authenticationRequired:<nil> backup:<nil> bindAddress:<nil> certificateValidation:<nil> consoleLogLevel:<nil> initContainerImage:<nil> instanceName:<nil> logLevel:<nil> logSizeLimit:<nil> passwordSecretRef:<nil> proxy:<nil> trustCgnatIpAddresses:<nil> trustedNetworks:<nil> updates:<nil> urlBase:<nil> username:<nil>]<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7198,10 +7219,25 @@ Sonarr application configuration (config.xml settings)
         </tr>
     </thead>
     <tbody><tr>
+        <td><b>allowedHosts</b></td>
+        <td>[]string</td>
+        <td>
+          Host names allowed to reach Sonarr (wildcards like `*.example.com` are allowed).
+Required by Sonarr when `authenticationRequired` is false.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b>analyticsEnabled</b></td>
         <td>boolean</td>
         <td>
           Analytics enabled (default: true)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>applicationUrl</b></td>
+        <td>string</td>
+        <td>
+          Public URL of this instance, used in notifications and links<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7215,7 +7251,15 @@ Sonarr application configuration (config.xml settings)
         <td><b>authenticationRequired</b></td>
         <td>boolean</td>
         <td>
-          Authentication required for API access (default: false)<br/>
+          Require authentication for local addresses too. `false` maps to Sonarr's
+"Disabled for Local Addresses", which also requires `allowedHosts` to be set.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecconfigbackup">backup</a></b></td>
+        <td>object</td>
+        <td>
+          Automatic backup settings<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7223,6 +7267,22 @@ Sonarr application configuration (config.xml settings)
         <td>string</td>
         <td>
           Bind address (default: "*")<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>certificateValidation</b></td>
+        <td>enum</td>
+        <td>
+          Certificate validation for HTTPS requests made by Sonarr<br/>
+          <br/>
+            <i>Enum</i>: enabled, disabledForLocalAddresses, disabled<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>consoleLogLevel</b></td>
+        <td>string</td>
+        <td>
+          Log level written to the console: trace, debug, info, warn, error<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7247,10 +7307,318 @@ Sonarr application configuration (config.xml settings)
         </td>
         <td>false</td>
       </tr><tr>
+        <td><b>logSizeLimit</b></td>
+        <td>integer</td>
+        <td>
+          Maximum log file size in MB (1-10)<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Minimum</i>: 1<br/>
+            <i>Maximum</i>: 10<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecconfigpasswordsecretref">passwordSecretRef</a></b></td>
+        <td>object</td>
+        <td>
+          Secret key holding the password for Basic/Forms authentication.
+The password is (re)applied whenever the Secret changes.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecconfigproxy">proxy</a></b></td>
+        <td>object</td>
+        <td>
+          Outgoing proxy settings<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>trustCgnatIpAddresses</b></td>
+        <td>boolean</td>
+        <td>
+          Treat CGNAT addresses (100.64.0.0/10, e.g. Tailscale) as local<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>trustedNetworks</b></td>
+        <td>[]string</td>
+        <td>
+          IP addresses or CIDR ranges treated as local (e.g. `10.0.0.0/8`)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecconfigupdates">updates</a></b></td>
+        <td>object</td>
+        <td>
+          Update settings. Container images normally manage updates themselves
+(linuxserver images use the `docker` mechanism), so change these with care.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b>urlBase</b></td>
         <td>string</td>
         <td>
           URL base for reverse proxy setups (e.g., "/sonarr")<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>username</b></td>
+        <td>string</td>
+        <td>
+          Username for Basic/Forms authentication (requires `passwordSecretRef`)<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.config.backup
+<sup><sup>[↩ Parent](#sonarrspecconfig)</sup></sup>
+
+
+
+Automatic backup settings
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>folder</b></td>
+        <td>string</td>
+        <td>
+          Backup folder (relative paths are inside the Sonarr config directory)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>interval</b></td>
+        <td>integer</td>
+        <td>
+          Days between automatic backups (1-7)<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Minimum</i>: 1<br/>
+            <i>Maximum</i>: 7<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>retention</b></td>
+        <td>integer</td>
+        <td>
+          Days to keep automatic backups (1-90)<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Minimum</i>: 1<br/>
+            <i>Maximum</i>: 90<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.config.passwordSecretRef
+<sup><sup>[↩ Parent](#sonarrspecconfig)</sup></sup>
+
+
+
+Secret key holding the password for Basic/Forms authentication.
+The password is (re)applied whenever the Secret changes.
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>key</b></td>
+        <td>string</td>
+        <td>
+          Key in the secret<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the secret<br/>
+        </td>
+        <td>true</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.config.proxy
+<sup><sup>[↩ Parent](#sonarrspecconfig)</sup></sup>
+
+
+
+Outgoing proxy settings
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>bypassFilter</b></td>
+        <td>[]string</td>
+        <td>
+          Hosts that bypass the proxy (wildcards like `*.local` are allowed)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>bypassLocalAddresses</b></td>
+        <td>boolean</td>
+        <td>
+          Bypass the proxy for local addresses<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>enabled</b></td>
+        <td>boolean</td>
+        <td>
+          Enable the proxy (default: true when this section is present)<br/>
+          <br/>
+            <i>Default</i>: true<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>hostname</b></td>
+        <td>string</td>
+        <td>
+          Proxy hostname<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecconfigproxypasswordsecretref">passwordSecretRef</a></b></td>
+        <td>object</td>
+        <td>
+          Secret key holding the proxy password<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>port</b></td>
+        <td>integer</td>
+        <td>
+          Proxy port<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Minimum</i>: 1<br/>
+            <i>Maximum</i>: 65535<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>type</b></td>
+        <td>enum</td>
+        <td>
+          Proxy type<br/>
+          <br/>
+            <i>Enum</i>: http, socks4, socks5<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>username</b></td>
+        <td>string</td>
+        <td>
+          Proxy username<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.config.proxy.passwordSecretRef
+<sup><sup>[↩ Parent](#sonarrspecconfigproxy)</sup></sup>
+
+
+
+Secret key holding the proxy password
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>key</b></td>
+        <td>string</td>
+        <td>
+          Key in the secret<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the secret<br/>
+        </td>
+        <td>true</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.config.updates
+<sup><sup>[↩ Parent](#sonarrspecconfig)</sup></sup>
+
+
+
+Update settings. Container images normally manage updates themselves
+(linuxserver images use the `docker` mechanism), so change these with care.
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>automatic</b></td>
+        <td>boolean</td>
+        <td>
+          Install updates automatically<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>branch</b></td>
+        <td>string</td>
+        <td>
+          Update branch (Sonarr default: main)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>mechanism</b></td>
+        <td>enum</td>
+        <td>
+          Update mechanism<br/>
+          <br/>
+            <i>Enum</i>: builtIn, script, external, apt, docker<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>scriptPath</b></td>
+        <td>string</td>
+        <td>
+          Script path, used when `mechanism` is `script`<br/>
         </td>
         <td>false</td>
       </tr></tbody>
@@ -8464,6 +8832,13 @@ PVC claim
         </td>
         <td>false</td>
       </tr><tr>
+        <td><b><a href="#sonarrstatushostconfig">hostConfig</a></b></td>
+        <td>object</td>
+        <td>
+          State of the host configuration applied through the Sonarr API<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b>observedGeneration</b></td>
         <td>integer</td>
         <td>
@@ -8561,6 +8936,40 @@ Condition contains details for one aspect of the current state of this API Resou
           observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.<br/>
           <br/>
             <i>Format</i>: int64<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.status.hostConfig
+<sup><sup>[↩ Parent](#sonarrstatus)</sup></sup>
+
+
+
+State of the host configuration applied through the Sonarr API
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>passwordSecretVersion</b></td>
+        <td>string</td>
+        <td>
+          resourceVersion of the auth password Secret last applied to Sonarr<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>trustCgnatIpAddresses</b></td>
+        <td>boolean</td>
+        <td>
+          Last applied `trustCgnatIpAddresses` (Sonarr does not return it from the API)<br/>
         </td>
         <td>false</td>
       </tr></tbody>

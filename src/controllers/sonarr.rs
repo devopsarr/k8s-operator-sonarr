@@ -14,6 +14,7 @@ use k8s_openapi::api::networking::v1::{
     IngressServiceBackend, IngressSpec, IngressTLS, ServiceBackendPort,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
 use kube::api::{Api, Patch, PatchParams, PostParams};
 use kube::runtime::controller::{Action, Controller};
@@ -22,13 +23,15 @@ use kube::runtime::{
     watcher,
 };
 use kube::{Client, Resource, ResourceExt};
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, warn};
 
 use crate::Context;
 use crate::crds::{FINALIZER, LABEL_APP, LABEL_INSTANCE, LABEL_MANAGED_BY, Sonarr, SonarrStatus};
 use crate::error::{Error, Result};
 
-use super::{progressing_condition, ready_condition, update_conditions};
+use super::host_config;
+use super::tag::get_api_key;
+use super::{now, progressing_condition, ready_condition, update_conditions};
 
 /// Start the Sonarr controller
 pub async fn run(client: Client, context: Arc<Context>) {
@@ -134,11 +137,107 @@ async fn reconcile_apply(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Act
     }
 
     // Update status and determine requeue interval
-    let is_ready = update_status(client, &namespace, &instance).await?;
+    let (is_ready, status) = update_status(client, &namespace, &instance).await?;
 
     // Requeue quickly while the deployment is starting, longer once stable
-    let requeue_secs = if is_ready { 300 } else { 15 };
+    let mut requeue_secs = if is_ready { 300 } else { 15 };
+
+    if is_ready
+        && host_config::has_api_settings(&instance.spec.config)
+        && !reconcile_host_config(&ctx, &namespace, &instance, status).await?
+    {
+        requeue_secs = 60;
+    }
+
     Ok(Action::requeue(Duration::from_secs(requeue_secs)))
+}
+
+fn host_config_condition(synced: bool, reason: &str, message: &str) -> Condition {
+    Condition {
+        type_: "HostConfigSynced".to_string(),
+        status: if synced { "True" } else { "False" }.to_string(),
+        reason: reason.to_string(),
+        message: message.to_string(),
+        last_transition_time: now(),
+        observed_generation: None,
+    }
+}
+
+/// Apply `spec.config` host settings through the Sonarr API and record the outcome
+/// in the `HostConfigSynced` condition. Returns whether the sync succeeded.
+async fn reconcile_host_config(
+    ctx: &Context,
+    namespace: &str,
+    instance: &Sonarr,
+    mut status: SonarrStatus,
+) -> Result<bool> {
+    let client = &ctx.client;
+    let applied = status.host_config.clone().unwrap_or_default();
+
+    let result = async {
+        let api_key = get_api_key(client, namespace, instance).await?;
+        // Talk to the in-cluster Service: status.url may be the external Ingress URL
+        let sonarr = ctx
+            .sonarr_client_factory
+            .get_config(
+                &instance.internal_url(namespace),
+                &api_key,
+                &format!("{}/{}", namespace, instance.name_any()),
+            )
+            .await;
+        host_config::sync(client, namespace, &sonarr, &instance.spec.config, &applied).await
+    }
+    .await;
+
+    let synced = match result {
+        Ok((host_status, updated)) => {
+            if updated {
+                info!(
+                    "Applied host config to Sonarr {}/{}",
+                    namespace,
+                    instance.name_any()
+                );
+            }
+            status.host_config = Some(host_status);
+            update_conditions(
+                &mut status.conditions,
+                host_config_condition(true, "Synced", "Host configuration applied"),
+            );
+            true
+        }
+        Err(e) => {
+            warn!(
+                "Failed to apply host config to Sonarr {}/{}: {}",
+                namespace,
+                instance.name_any(),
+                e
+            );
+            let message: String = e.to_string().chars().take(1024).collect();
+            update_conditions(
+                &mut status.conditions,
+                host_config_condition(false, "SyncFailed", &message),
+            );
+            false
+        }
+    };
+
+    let instances: Api<Sonarr> = Api::namespaced(client.clone(), namespace);
+    let patch = serde_json::json!({
+        "status": {
+            "conditions": status.conditions,
+            "hostConfig": status.host_config,
+        }
+    });
+    instances
+        .patch_status(
+            &instance.name_any(),
+            &PatchParams::default(),
+            &Patch::Merge(&patch),
+        )
+        .await
+        .map_err(Error::KubeError)?;
+
+    Ok(synced)
 }
 
 /// Reconcile on cleanup (delete)
@@ -600,7 +699,14 @@ echo "Config initialization complete"
     if let Some(auth_required) = instance.spec.config.authentication_required {
         init_env.push(EnvVar {
             name: "SONARR_AUTH_REQUIRED".to_string(),
-            value: Some(if auth_required { "True" } else { "False" }.to_string()),
+            value: Some(
+                if auth_required {
+                    "Enabled"
+                } else {
+                    "DisabledForLocalAddresses"
+                }
+                .to_string(),
+            ),
             ..Default::default()
         });
     }
@@ -1044,7 +1150,11 @@ async fn reconcile_http_route(
     Ok(())
 }
 
-async fn update_status(client: &Client, namespace: &str, instance: &Sonarr) -> Result<bool> {
+async fn update_status(
+    client: &Client,
+    namespace: &str,
+    instance: &Sonarr,
+) -> Result<(bool, SonarrStatus)> {
     let instances: Api<Sonarr> = Api::namespaced(client.clone(), namespace);
     let name = instance.name_any();
 
@@ -1119,6 +1229,7 @@ async fn update_status(client: &Client, namespace: &str, instance: &Sonarr) -> R
         observed_generation: instance.metadata.generation.unwrap_or(0),
         ready_replicas,
         version: None, // TODO: Get from Sonarr API
+        host_config: instance.status.as_ref().and_then(|s| s.host_config.clone()),
     };
 
     let status_patch = serde_json::json!({
@@ -1130,5 +1241,5 @@ async fn update_status(client: &Client, namespace: &str, instance: &Sonarr) -> R
         .await
         .map_err(Error::KubeError)?;
 
-    Ok(ready)
+    Ok((ready, status))
 }

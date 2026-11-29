@@ -137,6 +137,9 @@ async fn reconcile_apply(series: Arc<SonarrSeries>, ctx: Arc<Context>) -> Result
             .previous_airing
             .flatten()
             .map(|d| d.to_rfc3339()),
+        first_aired: sonarr_series.first_aired.flatten().map(|d| d.to_rfc3339()),
+        last_aired: sonarr_series.last_aired.flatten().map(|d| d.to_rfc3339()),
+        added: sonarr_series.added.map(|d| d.to_rfc3339()),
         network: sonarr_series.network.flatten(),
         series_status: sonarr_series.status.map(|s| format!("{:?}", s)),
     };

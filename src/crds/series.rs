@@ -182,13 +182,25 @@ pub struct SonarrSeriesStatus {
     #[serde(default)]
     pub percent_complete: Option<f64>,
 
-    /// Next airing date
+    /// Next airing date (RFC 3339)
     #[serde(default)]
     pub next_airing: Option<String>,
 
-    /// Previous airing date
+    /// Previous airing date (RFC 3339)
     #[serde(default)]
     pub previous_airing: Option<String>,
+
+    /// First air date (RFC 3339)
+    #[serde(default)]
+    pub first_aired: Option<String>,
+
+    /// Last air date (RFC 3339)
+    #[serde(default)]
+    pub last_aired: Option<String>,
+
+    /// When the series was added to Sonarr (RFC 3339)
+    #[serde(default)]
+    pub added: Option<String>,
 
     /// Network
     #[serde(default)]
