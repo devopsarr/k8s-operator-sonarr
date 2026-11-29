@@ -97,8 +97,14 @@ pub struct SonarrSpec {
     pub config: SonarrConfig,
 }
 
-/// Configuration for Sonarr's config.xml
-/// These settings are applied by the init container on startup
+/// Sonarr host configuration (Settings > General).
+///
+/// `urlBase` and `bindAddress` are written to config.xml by the init container on
+/// startup (changing them rolls the pod). Every other setting is applied through the
+/// Sonarr host config API once the instance is ready, without a restart; settings that
+/// are left unset are not managed and keep the value configured in Sonarr.
+/// `apiKey` and `port` are always owned by the operator (see `apiKeySecretRef` and
+/// `service.containerPort`).
 #[derive(Deserialize, Serialize, Clone, Debug, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SonarrConfig {
@@ -126,13 +132,178 @@ pub struct SonarrConfig {
     #[serde(default)]
     pub authentication_method: Option<String>,
 
-    /// Authentication required for API access (default: false)
+    /// Require authentication for local addresses too. `false` maps to Sonarr's
+    /// "Disabled for Local Addresses", which also requires `allowedHosts` to be set.
     #[serde(default)]
     pub authentication_required: Option<bool>,
 
     /// Analytics enabled (default: true)
     #[serde(default)]
     pub analytics_enabled: Option<bool>,
+
+    /// Username for Basic/Forms authentication (requires `passwordSecretRef`)
+    #[serde(default)]
+    pub username: Option<String>,
+
+    /// Secret key holding the password for Basic/Forms authentication.
+    /// The password is (re)applied whenever the Secret changes.
+    #[serde(default)]
+    pub password_secret_ref: Option<SecretKeySelector>,
+
+    /// Host names allowed to reach Sonarr (wildcards like `*.example.com` are allowed).
+    /// Required by Sonarr when `authenticationRequired` is false.
+    #[serde(default)]
+    pub allowed_hosts: Option<Vec<String>>,
+
+    /// IP addresses or CIDR ranges treated as local (e.g. `10.0.0.0/8`)
+    #[serde(default)]
+    pub trusted_networks: Option<Vec<String>>,
+
+    /// Treat CGNAT addresses (100.64.0.0/10, e.g. Tailscale) as local
+    #[serde(default)]
+    pub trust_cgnat_ip_addresses: Option<bool>,
+
+    /// Log level written to the console: trace, debug, info, warn, error
+    #[serde(default)]
+    pub console_log_level: Option<String>,
+
+    /// Maximum log file size in MB (1-10)
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 10))]
+    pub log_size_limit: Option<i32>,
+
+    /// Public URL of this instance, used in notifications and links
+    #[serde(default)]
+    pub application_url: Option<String>,
+
+    /// Certificate validation for HTTPS requests made by Sonarr
+    // Enum fields are omitted when unset: the API server rejects `null` for enums
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_validation: Option<CertificateValidation>,
+
+    /// Outgoing proxy settings
+    #[serde(default)]
+    pub proxy: Option<ProxyConfig>,
+
+    /// Automatic backup settings
+    #[serde(default)]
+    pub backup: Option<BackupConfig>,
+
+    /// Update settings. Container images normally manage updates themselves
+    /// (linuxserver images use the `docker` mechanism), so change these with care.
+    #[serde(default)]
+    pub updates: Option<UpdateConfig>,
+}
+
+/// Certificate validation mode for outgoing HTTPS requests
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CertificateValidation {
+    Enabled,
+    DisabledForLocalAddresses,
+    Disabled,
+}
+
+/// Outgoing proxy settings
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyConfig {
+    /// Enable the proxy (default: true when this section is present)
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+
+    /// Proxy type
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub proxy_type: Option<ProxyType>,
+
+    /// Proxy hostname
+    #[serde(default)]
+    pub hostname: Option<String>,
+
+    /// Proxy port
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 65535))]
+    pub port: Option<i32>,
+
+    /// Proxy username
+    #[serde(default)]
+    pub username: Option<String>,
+
+    /// Secret key holding the proxy password
+    #[serde(default)]
+    pub password_secret_ref: Option<SecretKeySelector>,
+
+    /// Hosts that bypass the proxy (wildcards like `*.local` are allowed)
+    #[serde(default)]
+    pub bypass_filter: Option<Vec<String>>,
+
+    /// Bypass the proxy for local addresses
+    #[serde(default)]
+    pub bypass_local_addresses: Option<bool>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Proxy protocol
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ProxyType {
+    Http,
+    Socks4,
+    Socks5,
+}
+
+/// Automatic backup settings
+#[derive(Deserialize, Serialize, Clone, Debug, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupConfig {
+    /// Backup folder (relative paths are inside the Sonarr config directory)
+    #[serde(default)]
+    pub folder: Option<String>,
+
+    /// Days between automatic backups (1-7)
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 7))]
+    pub interval: Option<i32>,
+
+    /// Days to keep automatic backups (1-90)
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 90))]
+    pub retention: Option<i32>,
+}
+
+/// Update settings
+#[derive(Deserialize, Serialize, Clone, Debug, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateConfig {
+    /// Update branch (Sonarr default: main)
+    #[serde(default)]
+    pub branch: Option<String>,
+
+    /// Install updates automatically
+    #[serde(default)]
+    pub automatic: Option<bool>,
+
+    /// Update mechanism
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanism: Option<UpdateMechanism>,
+
+    /// Script path, used when `mechanism` is `script`
+    #[serde(default)]
+    pub script_path: Option<String>,
+}
+
+/// Update mechanism
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateMechanism {
+    BuiltIn,
+    Script,
+    External,
+    Apt,
+    Docker,
 }
 
 impl Default for SonarrSpec {
@@ -562,6 +733,22 @@ pub struct SonarrStatus {
     /// Sonarr version
     #[serde(default)]
     pub version: Option<String>,
+
+    /// State of the host configuration applied through the Sonarr API
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_config: Option<HostConfigStatus>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HostConfigStatus {
+    /// resourceVersion of the auth password Secret last applied to Sonarr
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_secret_version: Option<String>,
+
+    /// Last applied `trustCgnatIpAddresses` (Sonarr does not return it from the API)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_cgnat_ip_addresses: Option<bool>,
 }
 
 impl Sonarr {

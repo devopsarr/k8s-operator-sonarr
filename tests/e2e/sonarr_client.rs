@@ -291,6 +291,16 @@ impl SonarrTestClient {
     // ========== Media Management Config ==========
 
     /// Get media management config
+    pub async fn get_host_config(&self) -> Result<serde_json::Value> {
+        let resp = self
+            .client
+            .get(format!("{}/api/v3/config/host", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.json().await?)
+    }
+
     pub async fn get_media_management_config(&self) -> Result<MediaManagementConfig> {
         let resp = self
             .client

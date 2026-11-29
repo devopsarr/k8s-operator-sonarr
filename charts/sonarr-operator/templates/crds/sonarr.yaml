@@ -69,30 +69,91 @@ spec:
                 type: object
               config:
                 default:
+                  allowedHosts: null
                   analyticsEnabled: null
+                  applicationUrl: null
                   authenticationMethod: null
                   authenticationRequired: null
+                  backup: null
                   bindAddress: null
+                  consoleLogLevel: null
                   initContainerImage: null
                   instanceName: null
                   logLevel: null
+                  logSizeLimit: null
+                  passwordSecretRef: null
+                  proxy: null
+                  trustCgnatIpAddresses: null
+                  trustedNetworks: null
+                  updates: null
                   urlBase: null
+                  username: null
                 description: Sonarr application configuration (config.xml settings)
                 properties:
+                  allowedHosts:
+                    description: |-
+                      Host names allowed to reach Sonarr (wildcards like `*.example.com` are allowed).
+                      Required by Sonarr when `authenticationRequired` is false.
+                    items:
+                      type: string
+                    nullable: true
+                    type: array
                   analyticsEnabled:
                     description: 'Analytics enabled (default: true)'
                     nullable: true
                     type: boolean
+                  applicationUrl:
+                    description: Public URL of this instance, used in notifications and links
+                    nullable: true
+                    type: string
                   authenticationMethod:
                     description: 'Authentication method: None, Basic, Forms, External (default: None)'
                     nullable: true
                     type: string
                   authenticationRequired:
-                    description: 'Authentication required for API access (default: false)'
+                    description: |-
+                      Require authentication for local addresses too. `false` maps to Sonarr's
+                      "Disabled for Local Addresses", which also requires `allowedHosts` to be set.
                     nullable: true
                     type: boolean
+                  backup:
+                    description: Automatic backup settings
+                    nullable: true
+                    properties:
+                      folder:
+                        description: Backup folder (relative paths are inside the Sonarr config directory)
+                        nullable: true
+                        type: string
+                      interval:
+                        description: Days between automatic backups (1-7)
+                        format: int32
+                        maximum: 7.0
+                        minimum: 1.0
+                        nullable: true
+                        type: integer
+                      retention:
+                        description: Days to keep automatic backups (1-90)
+                        format: int32
+                        maximum: 90.0
+                        minimum: 1.0
+                        nullable: true
+                        type: integer
+                    type: object
                   bindAddress:
                     description: 'Bind address (default: "*")'
+                    nullable: true
+                    type: string
+                  certificateValidation:
+                    description: Certificate validation for HTTPS requests made by Sonarr
+                    enum:
+                    - enabled
+                    - disabledForLocalAddresses
+                    - disabled
+                    - null
+                    nullable: true
+                    type: string
+                  consoleLogLevel:
+                    description: 'Log level written to the console: trace, debug, info, warn, error'
                     nullable: true
                     type: string
                   initContainerImage:
@@ -107,8 +168,132 @@ spec:
                     description: 'Log level: trace, debug, info, warn, error (default: info)'
                     nullable: true
                     type: string
+                  logSizeLimit:
+                    description: Maximum log file size in MB (1-10)
+                    format: int32
+                    maximum: 10.0
+                    minimum: 1.0
+                    nullable: true
+                    type: integer
+                  passwordSecretRef:
+                    description: |-
+                      Secret key holding the password for Basic/Forms authentication.
+                      The password is (re)applied whenever the Secret changes.
+                    nullable: true
+                    properties:
+                      key:
+                        description: Key in the secret
+                        type: string
+                      name:
+                        description: Name of the secret
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  proxy:
+                    description: Outgoing proxy settings
+                    nullable: true
+                    properties:
+                      bypassFilter:
+                        description: Hosts that bypass the proxy (wildcards like `*.local` are allowed)
+                        items:
+                          type: string
+                        nullable: true
+                        type: array
+                      bypassLocalAddresses:
+                        description: Bypass the proxy for local addresses
+                        nullable: true
+                        type: boolean
+                      enabled:
+                        default: true
+                        description: 'Enable the proxy (default: true when this section is present)'
+                        type: boolean
+                      hostname:
+                        description: Proxy hostname
+                        nullable: true
+                        type: string
+                      passwordSecretRef:
+                        description: Secret key holding the proxy password
+                        nullable: true
+                        properties:
+                          key:
+                            description: Key in the secret
+                            type: string
+                          name:
+                            description: Name of the secret
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      port:
+                        description: Proxy port
+                        format: int32
+                        maximum: 65535.0
+                        minimum: 1.0
+                        nullable: true
+                        type: integer
+                      type:
+                        description: Proxy type
+                        enum:
+                        - http
+                        - socks4
+                        - socks5
+                        - null
+                        nullable: true
+                        type: string
+                      username:
+                        description: Proxy username
+                        nullable: true
+                        type: string
+                    type: object
+                  trustCgnatIpAddresses:
+                    description: Treat CGNAT addresses (100.64.0.0/10, e.g. Tailscale) as local
+                    nullable: true
+                    type: boolean
+                  trustedNetworks:
+                    description: IP addresses or CIDR ranges treated as local (e.g. `10.0.0.0/8`)
+                    items:
+                      type: string
+                    nullable: true
+                    type: array
+                  updates:
+                    description: |-
+                      Update settings. Container images normally manage updates themselves
+                      (linuxserver images use the `docker` mechanism), so change these with care.
+                    nullable: true
+                    properties:
+                      automatic:
+                        description: Install updates automatically
+                        nullable: true
+                        type: boolean
+                      branch:
+                        description: 'Update branch (Sonarr default: main)'
+                        nullable: true
+                        type: string
+                      mechanism:
+                        description: Update mechanism
+                        enum:
+                        - builtIn
+                        - script
+                        - external
+                        - apt
+                        - docker
+                        - null
+                        nullable: true
+                        type: string
+                      scriptPath:
+                        description: Script path, used when `mechanism` is `script`
+                        nullable: true
+                        type: string
+                    type: object
                   urlBase:
                     description: URL base for reverse proxy setups (e.g., "/sonarr")
+                    nullable: true
+                    type: string
+                  username:
+                    description: Username for Basic/Forms authentication (requires `passwordSecretRef`)
                     nullable: true
                     type: string
                 type: object
@@ -625,6 +810,19 @@ spec:
                   - type
                   type: object
                 type: array
+              hostConfig:
+                description: State of the host configuration applied through the Sonarr API
+                nullable: true
+                properties:
+                  passwordSecretVersion:
+                    description: resourceVersion of the auth password Secret last applied to Sonarr
+                    nullable: true
+                    type: string
+                  trustCgnatIpAddresses:
+                    description: Last applied `trustCgnatIpAddresses` (Sonarr does not return it from the API)
+                    nullable: true
+                    type: boolean
+                type: object
               observedGeneration:
                 default: 0
                 description: Observed generation

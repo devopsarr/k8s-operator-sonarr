@@ -7,6 +7,7 @@ pub mod cross_resource_dependencies;
 pub mod custom_format_lifecycle;
 pub mod download_client_config_lifecycle;
 pub mod error_recovery;
+pub mod host_config;
 pub mod indexer_config_lifecycle;
 pub mod quality_profile_lifecycle;
 pub mod root_folder_lifecycle;

@@ -387,3 +387,121 @@ async fn test_sonarr_with_http_route_config() {
     // Cleanup
     let _ = api.delete(&name, &DeleteParams::default()).await;
 }
+
+fn sonarr_with_config(name: &str, config: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "apiVersion": "devopsarr.io/v1alpha1",
+        "kind": "Sonarr",
+        "metadata": { "name": name, "namespace": TEST_NAMESPACE },
+        "spec": { "config": config }
+    })
+}
+
+/// Test that host settings in spec.config are accepted by the CRD schema
+#[tokio::test]
+#[ignore = "requires kubernetes cluster - run with: cargo test --test integration -- --ignored"]
+async fn test_sonarr_with_host_config() {
+    let client = test_client().await;
+    ensure_test_namespace(&client)
+        .await
+        .expect("Failed to create test namespace");
+
+    let name = unique_name("sonarr-host-config");
+    let api: Api<Sonarr> = Api::namespaced(client.clone(), TEST_NAMESPACE);
+    let sonarr = sonarr_with_config(
+        &name,
+        serde_json::json!({
+            "authenticationMethod": "Forms",
+            "authenticationRequired": false,
+            "username": "admin",
+            "passwordSecretRef": { "name": "sonarr-auth", "key": "password" },
+            "allowedHosts": ["sonarr.example.com", "*.lan"],
+            "trustedNetworks": ["10.0.0.0/8"],
+            "trustCgnatIpAddresses": true,
+            "consoleLogLevel": "warn",
+            "logSizeLimit": 5,
+            "applicationUrl": "https://sonarr.example.com",
+            "certificateValidation": "disabledForLocalAddresses",
+            "proxy": {
+                "type": "socks5",
+                "hostname": "proxy.local",
+                "port": 1080,
+                "passwordSecretRef": { "name": "proxy", "key": "password" },
+                "bypassFilter": ["*.local"],
+                "bypassLocalAddresses": true
+            },
+            "backup": { "folder": "Backups", "interval": 3, "retention": 14 },
+            "updates": { "branch": "main", "automatic": false, "mechanism": "docker" }
+        }),
+    );
+
+    let result = api
+        .patch(
+            &name,
+            &PatchParams::apply("sonarr-operator-test").force(),
+            &Patch::Apply(&sonarr),
+        )
+        .await;
+    assert!(
+        result.is_ok(),
+        "Failed to create Sonarr: {:?}",
+        result.err()
+    );
+
+    let config = api
+        .get(&name)
+        .await
+        .expect("Failed to get Sonarr")
+        .spec
+        .config;
+    let proxy = config.proxy.expect("proxy should be set");
+    assert!(proxy.enabled, "proxy.enabled should default to true");
+    assert_eq!(proxy.port, Some(1080));
+    assert_eq!(config.backup.and_then(|b| b.retention), Some(14));
+    assert_eq!(
+        config.trusted_networks,
+        Some(vec!["10.0.0.0/8".to_string()])
+    );
+
+    let _ = api.delete(&name, &DeleteParams::default()).await;
+}
+
+/// Test that invalid host settings are rejected by the CRD schema
+#[tokio::test]
+#[ignore = "requires kubernetes cluster - run with: cargo test --test integration -- --ignored"]
+async fn test_sonarr_rejects_invalid_host_config() {
+    let client = test_client().await;
+    ensure_test_namespace(&client)
+        .await
+        .expect("Failed to create test namespace");
+
+    let api: Api<Sonarr> = Api::namespaced(client.clone(), TEST_NAMESPACE);
+    let invalid = [
+        ("bad-log-size", serde_json::json!({ "logSizeLimit": 20 })),
+        (
+            "bad-backup",
+            serde_json::json!({ "backup": { "retention": 365 } }),
+        ),
+        (
+            "bad-cert",
+            serde_json::json!({ "certificateValidation": "sometimes" }),
+        ),
+        (
+            "bad-proxy",
+            serde_json::json!({ "proxy": { "type": "ftp" } }),
+        ),
+    ];
+
+    for (case, config) in invalid {
+        let name = unique_name(case);
+        let result = api
+            .patch(
+                &name,
+                &PatchParams::apply("sonarr-operator-test").force(),
+                &Patch::Apply(&sonarr_with_config(&name, config)),
+            )
+            .await;
+        assert!(result.is_err(), "{case} should be rejected by the schema");
+        let _ = api.delete(&name, &DeleteParams::default()).await;
+    }
+}

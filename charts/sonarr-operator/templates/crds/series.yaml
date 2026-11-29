@@ -166,6 +166,10 @@ spec:
           status:
             nullable: true
             properties:
+              added:
+                description: When the series was added to Sonarr (RFC 3339)
+                nullable: true
+                type: string
               conditions:
                 default: []
                 description: Current conditions
@@ -210,17 +214,25 @@ spec:
                 format: int32
                 nullable: true
                 type: integer
+              firstAired:
+                description: First air date (RFC 3339)
+                nullable: true
+                type: string
               id:
                 description: Sonarr Series ID
                 format: int32
                 nullable: true
                 type: integer
+              lastAired:
+                description: Last air date (RFC 3339)
+                nullable: true
+                type: string
               network:
                 description: Network
                 nullable: true
                 type: string
               nextAiring:
-                description: Next airing date
+                description: Next airing date (RFC 3339)
                 nullable: true
                 type: string
               observedGeneration:
@@ -234,7 +246,7 @@ spec:
                 nullable: true
                 type: number
               previousAiring:
-                description: Previous airing date
+                description: Previous airing date (RFC 3339)
                 nullable: true
                 type: string
               seriesStatus:

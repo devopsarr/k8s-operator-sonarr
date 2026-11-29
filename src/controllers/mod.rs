@@ -3,6 +3,7 @@ pub mod custom_format;
 pub mod delay_profile;
 pub mod download_client;
 pub mod download_client_config;
+pub mod host_config;
 pub mod import_list;
 pub mod indexer;
 pub mod indexer_config;

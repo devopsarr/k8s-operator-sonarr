@@ -106,6 +106,36 @@ kubectl apply -f deploy/examples/sonarr-minimal.yaml
 kubectl wait sonarr/sonarr --for=condition=Ready --timeout=5m
 ```
 
+### Host settings (Settings > General)
+
+Host settings live in the `Sonarr` resource under `spec.config`. `urlBase` and
+`bindAddress` are written to `config.xml` at pod start, so changing them restarts the
+pod. Everything else is applied through the Sonarr API without a restart, and the
+result is reported in the `HostConfigSynced` condition. Settings you leave out are not
+managed and keep whatever value is set in Sonarr. The API key and port always come
+from `apiKeySecretRef` and `service.containerPort`.
+
+```yaml
+spec:
+  config:
+    authenticationMethod: Forms
+    authenticationRequired: false        # "Disabled for Local Addresses"
+    username: admin
+    passwordSecretRef: { name: sonarr-auth, key: password }  # re-applied when the Secret changes
+    allowedHosts: ["sonarr.example.com"] # required by Sonarr when authenticationRequired is false
+    trustedNetworks: ["10.0.0.0/8"]
+    trustCgnatIpAddresses: true
+    applicationUrl: https://sonarr.example.com
+    certificateValidation: disabledForLocalAddresses
+    logSizeLimit: 5
+    proxy:
+      type: socks5
+      hostname: proxy.internal
+      port: 1080
+      bypassFilter: ["*.internal"]
+    backup: { interval: 3, retention: 14 }
+```
+
 ### Create child resources
 
 ```yaml
