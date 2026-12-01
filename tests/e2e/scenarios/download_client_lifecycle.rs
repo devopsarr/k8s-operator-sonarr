@@ -8,7 +8,7 @@ use crate::common::*;
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
 use k8s_openapi::api::core::v1::{
     Container, ContainerPort, EnvVar, Pod, PodSpec, PodTemplateSpec, Probe, Secret, Service,
-    ServicePort, ServiceSpec, TCPSocketAction,
+    ServicePort, ServiceSpec, TCPSocketAction, Volume, VolumeMount,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -21,6 +21,14 @@ use std::time::Duration;
 const TRANSMISSION: &str = "transmission";
 const TRANSMISSION_USER: &str = "e2e";
 const TRANSMISSION_PASSWORD: &str = "e2e-transmission-pass";
+
+fn config_mount() -> VolumeMount {
+    VolumeMount {
+        name: "config".to_string(),
+        mount_path: "/config".to_string(),
+        ..Default::default()
+    }
+}
 
 async fn deploy_transmission(client: &kube::Client) {
     let labels = BTreeMap::from([("app".to_string(), TRANSMISSION.to_string())]);
@@ -47,25 +55,39 @@ async fn deploy_transmission(client: &kube::Client) {
                     ..Default::default()
                 }),
                 spec: Some(PodSpec {
+                    // The image binds RPC to [::] when the pod has IPv6 (as on CI runners),
+                    // where IPv4 callers are then refused or rejected as not whitelisted.
+                    // Seed settings.json so it binds 0.0.0.0 with whitelists off; the image
+                    // only adds the RPC credentials on top.
+                    init_containers: Some(vec![Container {
+                        name: "seed-settings".to_string(),
+                        image: Some("busybox:latest".to_string()),
+                        command: Some(vec![
+                            "sh".to_string(),
+                            "-c".to_string(),
+                            r#"echo '{"rpc-bind-address":"0.0.0.0","rpc-whitelist-enabled":false,"rpc-host-whitelist-enabled":false}' > /config/settings.json"#.to_string(),
+                        ]),
+                        volume_mounts: Some(vec![config_mount()]),
+                        ..Default::default()
+                    }]),
+                    volumes: Some(vec![Volume {
+                        name: "config".to_string(),
+                        empty_dir: Some(Default::default()),
+                        ..Default::default()
+                    }]),
                     containers: vec![Container {
                         name: TRANSMISSION.to_string(),
                         image: Some("lscr.io/linuxserver/transmission:latest".to_string()),
                         env: Some(vec![
                             env("USER", TRANSMISSION_USER),
                             env("PASS", TRANSMISSION_PASSWORD),
-                            // Image defaults differ between builds; allow in-cluster callers
-                            // and the Service hostname explicitly
-                            env("WHITELIST", "*.*.*.*"),
-                            env(
-                                "HOST_WHITELIST",
-                                &format!("{TRANSMISSION}.{E2E_NAMESPACE}.svc.cluster.local"),
-                            ),
                         ]),
                         ports: Some(vec![ContainerPort {
                             container_port: 9091,
                             ..Default::default()
                         }]),
                         // The daemon starts listening a few seconds after the container
+                        volume_mounts: Some(vec![config_mount()]),
                         readiness_probe: Some(Probe {
                             tcp_socket: Some(TCPSocketAction {
                                 port: IntOrString::Int(9091),
