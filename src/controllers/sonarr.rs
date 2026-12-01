@@ -1200,6 +1200,10 @@ async fn update_status(
             &mut conditions,
             ready_condition(true, "Ready", "Sonarr instance is ready"),
         );
+        update_conditions(
+            &mut conditions,
+            progressing_condition(false, "Deployed", "Deployment is complete"),
+        );
     } else {
         update_conditions(
             &mut conditions,
