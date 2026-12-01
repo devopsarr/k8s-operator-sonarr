@@ -31,6 +31,7 @@ use crate::error::{Error, Result};
 
 use super::host_config;
 use super::tag::get_api_key;
+use super::tls::{self, TlsState};
 use super::{now, progressing_condition, ready_condition, update_conditions};
 
 /// Start the Sonarr controller
@@ -100,11 +101,44 @@ async fn reconcile_apply(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Act
     // Reconcile Secret (API key)
     reconcile_secret(client, &namespace, &instance, &owner_ref, &labels).await?;
 
+    // Reconcile TLS certificate (if configured); surface failures in status
+    let tls_state = match tls::reconcile(client, &namespace, &instance, &owner_ref, &labels).await {
+        Ok(state) => state,
+        Err(e) => {
+            set_tls_condition(
+                client,
+                &namespace,
+                &instance,
+                false,
+                "Invalid",
+                &e.to_string(),
+            )
+            .await?;
+            return Err(e);
+        }
+    };
+
     // Reconcile Deployment
-    reconcile_deployment(client, &namespace, &instance, &owner_ref, &labels).await?;
+    reconcile_deployment(
+        client,
+        &namespace,
+        &instance,
+        &owner_ref,
+        &labels,
+        tls_state.as_ref(),
+    )
+    .await?;
 
     // Reconcile Service
-    reconcile_service(client, &namespace, &instance, &owner_ref, &labels).await?;
+    reconcile_service(
+        client,
+        &namespace,
+        &instance,
+        &owner_ref,
+        &labels,
+        tls_state.as_ref(),
+    )
+    .await?;
 
     // Reconcile Ingress (if configured)
     if let Some(ref ingress_config) = instance.spec.ingress
@@ -137,7 +171,8 @@ async fn reconcile_apply(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Act
     }
 
     // Update status and determine requeue interval
-    let (is_ready, status) = update_status(client, &namespace, &instance).await?;
+    let (is_ready, status) =
+        update_status(client, &namespace, &instance, tls_state.as_ref()).await?;
 
     // Requeue quickly while the deployment is starting, longer once stable
     let mut requeue_secs = if is_ready { 300 } else { 15 };
@@ -150,6 +185,43 @@ async fn reconcile_apply(instance: Arc<Sonarr>, ctx: Arc<Context>) -> Result<Act
     }
 
     Ok(Action::requeue(Duration::from_secs(requeue_secs)))
+}
+
+fn tls_condition(ready: bool, reason: &str, message: &str) -> Condition {
+    Condition {
+        type_: "TLSReady".to_string(),
+        status: if ready { "True" } else { "False" }.to_string(),
+        reason: reason.to_string(),
+        message: message.chars().take(1024).collect(),
+        last_transition_time: now(),
+        observed_generation: None,
+    }
+}
+
+async fn set_tls_condition(
+    client: &Client,
+    namespace: &str,
+    instance: &Sonarr,
+    ready: bool,
+    reason: &str,
+    message: &str,
+) -> Result<()> {
+    let mut conditions = instance
+        .status
+        .as_ref()
+        .map(|s| s.conditions.clone())
+        .unwrap_or_default();
+    update_conditions(&mut conditions, tls_condition(ready, reason, message));
+    let instances: Api<Sonarr> = Api::namespaced(client.clone(), namespace);
+    instances
+        .patch_status(
+            &instance.name_any(),
+            &PatchParams::default(),
+            &Patch::Merge(&serde_json::json!({ "status": { "conditions": conditions } })),
+        )
+        .await
+        .map_err(Error::KubeError)?;
+    Ok(())
 }
 
 fn host_config_condition(synced: bool, reason: &str, message: &str) -> Condition {
@@ -401,11 +473,12 @@ async fn reconcile_deployment(
     instance: &Sonarr,
     owner_ref: &OwnerReference,
     labels: &BTreeMap<String, String>,
+    tls: Option<&TlsState>,
 ) -> Result<()> {
     let deployment_name = instance.deployment_name();
     let deployment_api: Api<Deployment> = Api::namespaced(client.clone(), namespace);
 
-    let deployment = build_deployment(instance, namespace, owner_ref, labels)?;
+    let deployment = build_deployment(instance, namespace, owner_ref, labels, tls)?;
 
     let patch_params = PatchParams::apply("sonarr-operator").force();
     deployment_api
@@ -423,6 +496,7 @@ fn build_deployment(
     namespace: &str,
     owner_ref: &OwnerReference,
     labels: &BTreeMap<String, String>,
+    tls: Option<&TlsState>,
 ) -> Result<Deployment> {
     let deployment_name = instance.deployment_name();
     let pvc_name = instance
@@ -554,6 +628,23 @@ fn build_deployment(
         volumes.push(volume);
     }
 
+    if let Some(state) = tls {
+        volume_mounts.push(VolumeMount {
+            name: "tls".to_string(),
+            mount_path: tls::TLS_MOUNT_PATH.to_string(),
+            read_only: Some(true),
+            ..Default::default()
+        });
+        volumes.push(Volume {
+            name: "tls".to_string(),
+            secret: Some(k8s_openapi::api::core::v1::SecretVolumeSource {
+                secret_name: Some(state.tls.secret_name.clone()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+
     // Determine which secret to use for API key
     let api_key_secret_name = if let Some(ref secret_ref) = instance.spec.api_key_secret_ref {
         secret_ref.name.clone()
@@ -582,10 +673,15 @@ if [ -z "$API_KEY" ]; then
     exit 1
 fi
 
+# Escape a value for XML text, then for the sed replacement
+escape_value() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/[\\|&]/\\&/g'
+}
+
 # Function to set or update an XML element using sed
 set_config_value() {
     element="$1"
-    value="$2"
+    value="$(escape_value "$2")"
 
     if grep -q "<${element}>" "$CONFIG_FILE"; then
         # Element exists, update it
@@ -630,6 +726,14 @@ set_config_value "ApiKey" "$API_KEY"
 [ -n "$SONARR_AUTH_METHOD" ] && set_config_value "AuthenticationMethod" "$SONARR_AUTH_METHOD"
 [ -n "$SONARR_AUTH_REQUIRED" ] && set_config_value "AuthenticationRequired" "$SONARR_AUTH_REQUIRED"
 [ -n "$SONARR_ANALYTICS" ] && set_config_value "AnalyticsEnabled" "$SONARR_ANALYTICS"
+
+# TLS is owned by the operator: always written, so disabling it takes effect
+set_config_value "EnableSsl" "${SONARR_ENABLE_SSL:-False}"
+if [ "$SONARR_ENABLE_SSL" = "True" ]; then
+    set_config_value "SslPort" "$SONARR_SSL_PORT"
+    set_config_value "SslCertPath" "$SONARR_SSL_CERT_PATH"
+    set_config_value "SslCertPassword" "$SONARR_SSL_CERT_PASSWORD"
+fi
 
 # Ensure proper permissions
 chmod 644 "$CONFIG_FILE"
@@ -718,6 +822,29 @@ echo "Config initialization complete"
         });
     }
 
+    if let Some(state) = tls {
+        let value = |name: &str, value: String| EnvVar {
+            name: name.to_string(),
+            value: Some(value),
+            ..Default::default()
+        };
+        init_env.push(value("SONARR_ENABLE_SSL", "True".to_string()));
+        init_env.push(value("SONARR_SSL_PORT", state.tls.port.to_string()));
+        init_env.push(value("SONARR_SSL_CERT_PATH", state.tls.cert_path()));
+        init_env.push(EnvVar {
+            name: "SONARR_SSL_CERT_PASSWORD".to_string(),
+            value_from: Some(k8s_openapi::api::core::v1::EnvVarSource {
+                secret_key_ref: Some(k8s_openapi::api::core::v1::SecretKeySelector {
+                    name: state.tls.password.name.clone(),
+                    key: state.tls.password.key.clone(),
+                    optional: Some(false),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+
     let init_image = instance
         .spec
         .config
@@ -787,12 +914,7 @@ echo "Config initialization complete"
         name: "sonarr".to_string(),
         image: Some(instance.spec.image.clone()),
         image_pull_policy: Some(instance.spec.image_pull_policy.clone()),
-        ports: Some(vec![ContainerPort {
-            container_port: instance.container_port(),
-            name: Some("http".to_string()),
-            protocol: Some("TCP".to_string()),
-            ..Default::default()
-        }]),
+        ports: Some(container_ports(instance, tls)),
         env: Some(env_vars),
         volume_mounts: Some(volume_mounts),
         resources: instance
@@ -899,6 +1021,10 @@ echo "Config initialization complete"
             template: PodTemplateSpec {
                 metadata: Some(ObjectMeta {
                     labels: Some(labels.clone()),
+                    // Sonarr reads the keystore only at startup: roll the pod when it changes
+                    annotations: tls.and_then(|t| t.keystore_hash.as_ref()).map(|hash| {
+                        BTreeMap::from([(TLS_HASH_ANNOTATION.to_string(), hash.clone())])
+                    }),
                     ..Default::default()
                 }),
                 spec: Some(PodSpec {
@@ -927,12 +1053,60 @@ echo "Config initialization complete"
     Ok(deployment)
 }
 
+const TLS_HASH_ANNOTATION: &str = "devopsarr.io/tls-keystore-hash";
+
+fn container_ports(instance: &Sonarr, tls: Option<&TlsState>) -> Vec<ContainerPort> {
+    let mut ports = vec![ContainerPort {
+        container_port: instance.container_port(),
+        name: Some("http".to_string()),
+        protocol: Some("TCP".to_string()),
+        ..Default::default()
+    }];
+    if let Some(state) = tls {
+        ports.push(ContainerPort {
+            container_port: state.tls.port,
+            name: Some("https".to_string()),
+            protocol: Some("TCP".to_string()),
+            ..Default::default()
+        });
+    }
+    ports
+}
+
+fn service_ports(instance: &Sonarr, tls: Option<&TlsState>) -> Vec<ServicePort> {
+    let mut ports = vec![ServicePort {
+        name: Some("http".to_string()),
+        port: instance.service_port(),
+        target_port: Some(
+            k8s_openapi::apimachinery::pkg::util::intstr::IntOrString::Int(
+                instance.container_port(),
+            ),
+        ),
+        node_port: instance.spec.service.node_port,
+        protocol: Some("TCP".to_string()),
+        ..Default::default()
+    }];
+    if let Some(state) = tls {
+        ports.push(ServicePort {
+            name: Some("https".to_string()),
+            port: state.tls.port,
+            target_port: Some(
+                k8s_openapi::apimachinery::pkg::util::intstr::IntOrString::Int(state.tls.port),
+            ),
+            protocol: Some("TCP".to_string()),
+            ..Default::default()
+        });
+    }
+    ports
+}
+
 async fn reconcile_service(
     client: &Client,
     namespace: &str,
     instance: &Sonarr,
     owner_ref: &OwnerReference,
     labels: &BTreeMap<String, String>,
+    tls: Option<&TlsState>,
 ) -> Result<()> {
     let service_name = instance.service_name();
     let service_api: Api<Service> = Api::namespaced(client.clone(), namespace);
@@ -953,18 +1127,7 @@ async fn reconcile_service(
         spec: Some(ServiceSpec {
             type_: Some(instance.service_type()),
             selector: Some(labels.clone()),
-            ports: Some(vec![ServicePort {
-                name: Some("http".to_string()),
-                port: instance.service_port(),
-                target_port: Some(
-                    k8s_openapi::apimachinery::pkg::util::intstr::IntOrString::Int(
-                        instance.container_port(),
-                    ),
-                ),
-                node_port: instance.spec.service.node_port,
-                protocol: Some("TCP".to_string()),
-                ..Default::default()
-            }]),
+            ports: Some(service_ports(instance, tls)),
             ..Default::default()
         }),
         ..Default::default()
@@ -1154,6 +1317,7 @@ async fn update_status(
     client: &Client,
     namespace: &str,
     instance: &Sonarr,
+    tls: Option<&TlsState>,
 ) -> Result<(bool, SonarrStatus)> {
     let instances: Api<Sonarr> = Api::namespaced(client.clone(), namespace);
     let name = instance.name_any();
@@ -1213,6 +1377,29 @@ async fn update_status(
             &mut conditions,
             progressing_condition(true, "Deploying", "Deployment is in progress"),
         );
+    }
+
+    match tls {
+        Some(state) if state.keystore_hash.is_some() => update_conditions(
+            &mut conditions,
+            tls_condition(
+                true,
+                "Ready",
+                &format!("Serving HTTPS on port {}", state.tls.port),
+            ),
+        ),
+        Some(state) => update_conditions(
+            &mut conditions,
+            tls_condition(
+                false,
+                "WaitingForCertificate",
+                &format!(
+                    "Waiting for Secret '{}' with key '{}'",
+                    state.tls.secret_name, state.tls.keystore_key
+                ),
+            ),
+        ),
+        None => conditions.retain(|c| c.type_ != "TLSReady"),
     }
 
     // Get API key secret name

@@ -505,3 +505,141 @@ async fn test_sonarr_rejects_invalid_host_config() {
         let _ = api.delete(&name, &DeleteParams::default()).await;
     }
 }
+
+fn sonarr_with_tls(name: &str, tls: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "apiVersion": "devopsarr.io/v1alpha1",
+        "kind": "Sonarr",
+        "metadata": { "name": name, "namespace": TEST_NAMESPACE },
+        "spec": { "tls": tls }
+    })
+}
+
+/// Test that both TLS certificate sources are accepted by the CRD schema
+#[tokio::test]
+#[ignore = "requires kubernetes cluster - run with: cargo test --test integration -- --ignored"]
+async fn test_sonarr_with_tls_config() {
+    let client = test_client().await;
+    ensure_test_namespace(&client)
+        .await
+        .expect("Failed to create test namespace");
+    let api: Api<Sonarr> = Api::namespaced(client.clone(), TEST_NAMESPACE);
+
+    let cases = [
+        (
+            "tls-secret",
+            serde_json::json!({
+                "enabled": true,
+                "secretRef": {
+                    "name": "my-tls",
+                    "passwordSecretRef": { "name": "my-tls-pass", "key": "password" }
+                }
+            }),
+        ),
+        (
+            "tls-cm",
+            serde_json::json!({
+                "enabled": true,
+                "port": 9443,
+                "certManager": {
+                    "issuerRef": { "name": "ca", "kind": "ClusterIssuer" },
+                    "dnsNames": ["sonarr.example.com"],
+                    "renewBefore": "360h"
+                }
+            }),
+        ),
+    ];
+
+    for (case, tls) in cases {
+        let name = unique_name(case);
+        let result = api
+            .patch(
+                &name,
+                &PatchParams::apply("sonarr-operator-test").force(),
+                &Patch::Apply(&sonarr_with_tls(&name, tls)),
+            )
+            .await;
+        assert!(result.is_ok(), "{case} rejected: {:?}", result.err());
+
+        let tls = api
+            .get(&name)
+            .await
+            .expect("Failed to get Sonarr")
+            .spec
+            .tls
+            .expect("tls should be set");
+        match case {
+            "tls-secret" => {
+                assert_eq!(tls.port, 9898, "port should default to 9898");
+                let secret = tls.secret_ref.expect("secretRef");
+                assert_eq!(secret.key, "keystore.p12");
+            }
+            _ => {
+                let cm = tls.cert_manager.expect("certManager");
+                assert_eq!(cm.issuer_ref.group, "cert-manager.io");
+                assert_eq!(tls.port, 9443);
+            }
+        }
+        let _ = api.delete(&name, &DeleteParams::default()).await;
+    }
+}
+
+/// Test that invalid TLS settings are rejected by the CRD schema
+#[tokio::test]
+#[ignore = "requires kubernetes cluster - run with: cargo test --test integration -- --ignored"]
+async fn test_sonarr_rejects_invalid_tls_config() {
+    let client = test_client().await;
+    ensure_test_namespace(&client)
+        .await
+        .expect("Failed to create test namespace");
+    let api: Api<Sonarr> = Api::namespaced(client.clone(), TEST_NAMESPACE);
+
+    let secret_ref = serde_json::json!({
+        "name": "my-tls",
+        "passwordSecretRef": { "name": "p", "key": "password" }
+    });
+    let cert_manager = serde_json::json!({ "issuerRef": { "name": "ca" } });
+    let invalid = [
+        ("tls-none", serde_json::json!({ "enabled": true })),
+        (
+            "tls-both",
+            serde_json::json!({ "enabled": true, "secretRef": secret_ref, "certManager": cert_manager }),
+        ),
+        (
+            "tls-kind",
+            serde_json::json!({ "enabled": true, "certManager": { "issuerRef": { "name": "ca", "kind": "Vault" } } }),
+        ),
+        (
+            "tls-port",
+            serde_json::json!({ "enabled": true, "port": 70000, "secretRef": secret_ref }),
+        ),
+    ];
+
+    for (case, tls) in invalid {
+        let name = unique_name(case);
+        let result = api
+            .patch(
+                &name,
+                &PatchParams::apply("sonarr-operator-test").force(),
+                &Patch::Apply(&sonarr_with_tls(&name, tls)),
+            )
+            .await;
+        assert!(result.is_err(), "{case} should be rejected by the schema");
+        let _ = api.delete(&name, &DeleteParams::default()).await;
+    }
+
+    // Disabled TLS needs no source
+    let name = unique_name("tls-off");
+    let result = api
+        .patch(
+            &name,
+            &PatchParams::apply("sonarr-operator-test").force(),
+            &Patch::Apply(&sonarr_with_tls(
+                &name,
+                serde_json::json!({ "enabled": false }),
+            )),
+        )
+        .await;
+    assert!(result.is_ok(), "disabled TLS rejected: {:?}", result.err());
+    let _ = api.delete(&name, &DeleteParams::default()).await;
+}

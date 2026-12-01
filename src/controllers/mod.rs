@@ -18,6 +18,7 @@ pub mod root_folder;
 pub mod series;
 pub mod sonarr;
 pub mod tag;
+pub mod tls;
 pub mod traits;
 mod utils;
 

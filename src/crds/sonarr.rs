@@ -95,6 +95,124 @@ pub struct SonarrSpec {
     /// Sonarr application configuration (config.xml settings)
     #[serde(default)]
     pub config: SonarrConfig,
+
+    /// Serve HTTPS from the Sonarr pod itself (optional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsConfig>,
+}
+
+/// In-pod TLS: Sonarr serves HTTPS on `port` next to plain HTTP on the container port.
+///
+/// The certificate comes from exactly one of `secretRef` (an existing Secret holding a
+/// PKCS#12 keystore) or `certManager` (a cert-manager Certificate the operator manages).
+/// Sonarr only reads the certificate at startup, so the pod is rolled when it changes.
+/// Probes, Ingress and HTTPRoute backends keep using plain HTTP.
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(extend("x-kubernetes-validations" = [
+    {
+        "rule": "!has(self.secretRef) || !has(self.certManager)",
+        "message": "secretRef and certManager are mutually exclusive"
+    },
+    {
+        "rule": "!self.enabled || has(self.secretRef) || has(self.certManager)",
+        "message": "enabled TLS requires secretRef or certManager"
+    }
+]))]
+pub struct TlsConfig {
+    /// Enable HTTPS (default: false)
+    #[serde(default)]
+    pub enabled: bool,
+
+    /// HTTPS port Sonarr listens on; must differ from the container and service ports
+    /// (default: 9898)
+    #[serde(default = "default_tls_port")]
+    #[schemars(range(min = 1, max = 65535))]
+    pub port: i32,
+
+    /// Use an existing Secret holding a PKCS#12 keystore (e.g. a cert-manager Secret
+    /// with `keystores.pkcs12` enabled)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<TlsSecretRef>,
+
+    /// Let the operator create a cert-manager Certificate (requires cert-manager >= 1.14)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_manager: Option<CertManagerConfig>,
+}
+
+fn default_tls_port() -> i32 {
+    9898
+}
+
+/// Existing Secret holding a PKCS#12 keystore
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TlsSecretRef {
+    /// Name of the Secret
+    pub name: String,
+
+    /// Key of the PKCS#12 keystore in the Secret (default: keystore.p12)
+    #[serde(default = "default_keystore_key")]
+    pub key: String,
+
+    /// Secret key holding the keystore password
+    pub password_secret_ref: SecretKeySelector,
+}
+
+fn default_keystore_key() -> String {
+    "keystore.p12".to_string()
+}
+
+/// cert-manager Certificate managed by the operator.
+///
+/// The Certificate writes its keypair and a PKCS#12 keystore to the Secret
+/// `<name>-sonarr-tls`, protected by a generated password stored in
+/// `<name>-sonarr-tls-password`.
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CertManagerConfig {
+    /// Issuer or ClusterIssuer that signs the certificate
+    pub issuer_ref: IssuerRef,
+
+    /// DNS names of the certificate (default: the in-cluster Service DNS names)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dns_names: Vec<String>,
+
+    /// Requested certificate lifetime, e.g. `2160h` (cert-manager default: 90 days)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+
+    /// How long before expiry the certificate is renewed, e.g. `360h`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renew_before: Option<String>,
+}
+
+/// Reference to a cert-manager issuer
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuerRef {
+    /// Name of the issuer
+    pub name: String,
+
+    /// Kind of the issuer (default: Issuer)
+    #[serde(default)]
+    pub kind: IssuerKind,
+
+    /// API group of the issuer (default: cert-manager.io)
+    #[serde(default = "default_issuer_group")]
+    pub group: String,
+}
+
+fn default_issuer_group() -> String {
+    "cert-manager.io".to_string()
+}
+
+/// Kind of a cert-manager issuer
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
+pub enum IssuerKind {
+    #[default]
+    Issuer,
+    ClusterIssuer,
 }
 
 /// Sonarr host configuration (Settings > General).
@@ -326,6 +444,7 @@ impl Default for SonarrSpec {
             init_container: None,
             api_key_secret_ref: None,
             config: SonarrConfig::default(),
+            tls: None,
         }
     }
 }
@@ -807,6 +926,22 @@ impl Sonarr {
     pub fn api_key_secret_name(&self) -> String {
         format!(
             "{}-sonarr-apikey",
+            self.metadata.name.as_deref().unwrap_or("unknown")
+        )
+    }
+
+    /// Get the Secret holding the TLS keystore when the operator manages the Certificate
+    pub fn tls_secret_name(&self) -> String {
+        format!(
+            "{}-sonarr-tls",
+            self.metadata.name.as_deref().unwrap_or("unknown")
+        )
+    }
+
+    /// Get the Secret holding the generated TLS keystore password
+    pub fn tls_password_secret_name(&self) -> String {
+        format!(
+            "{}-sonarr-tls-password",
             self.metadata.name.as_deref().unwrap_or("unknown")
         )
     }

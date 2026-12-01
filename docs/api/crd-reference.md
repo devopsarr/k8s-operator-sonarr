@@ -7035,7 +7035,7 @@ This CRD creates:
         <td>
           Sonarr application configuration (config.xml settings)<br/>
           <br/>
-            <i>Default</i>: map[allowedHosts:<nil> analyticsEnabled:<nil> applicationUrl:<nil> authenticationMethod:<nil> authenticationRequired:<nil> backup:<nil> bindAddress:<nil> certificateValidation:<nil> consoleLogLevel:<nil> initContainerImage:<nil> instanceName:<nil> logLevel:<nil> logSizeLimit:<nil> passwordSecretRef:<nil> proxy:<nil> trustCgnatIpAddresses:<nil> trustedNetworks:<nil> updates:<nil> urlBase:<nil> username:<nil>]<br/>
+            <i>Default</i>: map[allowedHosts:<nil> analyticsEnabled:<nil> applicationUrl:<nil> authenticationMethod:<nil> authenticationRequired:<nil> backup:<nil> bindAddress:<nil> consoleLogLevel:<nil> initContainerImage:<nil> instanceName:<nil> logLevel:<nil> logSizeLimit:<nil> passwordSecretRef:<nil> proxy:<nil> trustCgnatIpAddresses:<nil> trustedNetworks:<nil> updates:<nil> urlBase:<nil> username:<nil>]<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -7135,6 +7135,15 @@ This CRD creates:
           Storage configuration<br/>
           <br/>
             <i>Default</i>: map[accessModes:[] existingClaim:<nil> size: storageClass:<nil>]<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspectls">tls</a></b></td>
+        <td>object</td>
+        <td>
+          Serve HTTPS from the Sonarr pod itself (optional)<br/>
+          <br/>
+            <i>Validations</i>:<li>!has(self.secretRef) || !has(self.certManager): secretRef and certManager are mutually exclusive</li><li>!self.enabled || has(self.secretRef) || has(self.certManager): enabled TLS requires secretRef or certManager</li>
         </td>
         <td>false</td>
       </tr><tr>
@@ -8409,6 +8418,235 @@ Storage configuration
           Storage class for the PVC<br/>
         </td>
         <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.tls
+<sup><sup>[↩ Parent](#sonarrspec)</sup></sup>
+
+
+
+Serve HTTPS from the Sonarr pod itself (optional)
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b><a href="#sonarrspectlscertmanager">certManager</a></b></td>
+        <td>object</td>
+        <td>
+          Let the operator create a cert-manager Certificate (requires cert-manager >= 1.14)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>enabled</b></td>
+        <td>boolean</td>
+        <td>
+          Enable HTTPS (default: false)<br/>
+          <br/>
+            <i>Default</i>: false<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>port</b></td>
+        <td>integer</td>
+        <td>
+          HTTPS port Sonarr listens on; must differ from the container and service ports
+(default: 9898)<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Default</i>: 9898<br/>
+            <i>Minimum</i>: 1<br/>
+            <i>Maximum</i>: 65535<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspectlssecretref">secretRef</a></b></td>
+        <td>object</td>
+        <td>
+          Use an existing Secret holding a PKCS#12 keystore (e.g. a cert-manager Secret
+with `keystores.pkcs12` enabled)<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.tls.certManager
+<sup><sup>[↩ Parent](#sonarrspectls)</sup></sup>
+
+
+
+Let the operator create a cert-manager Certificate (requires cert-manager >= 1.14)
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b><a href="#sonarrspectlscertmanagerissuerref">issuerRef</a></b></td>
+        <td>object</td>
+        <td>
+          Issuer or ClusterIssuer that signs the certificate<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>dnsNames</b></td>
+        <td>[]string</td>
+        <td>
+          DNS names of the certificate (default: the in-cluster Service DNS names)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>duration</b></td>
+        <td>string</td>
+        <td>
+          Requested certificate lifetime, e.g. `2160h` (cert-manager default: 90 days)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>renewBefore</b></td>
+        <td>string</td>
+        <td>
+          How long before expiry the certificate is renewed, e.g. `360h`<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.tls.certManager.issuerRef
+<sup><sup>[↩ Parent](#sonarrspectlscertmanager)</sup></sup>
+
+
+
+Issuer or ClusterIssuer that signs the certificate
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the issuer<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>group</b></td>
+        <td>string</td>
+        <td>
+          API group of the issuer (default: cert-manager.io)<br/>
+          <br/>
+            <i>Default</i>: cert-manager.io<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>kind</b></td>
+        <td>enum</td>
+        <td>
+          Kind of the issuer (default: Issuer)<br/>
+          <br/>
+            <i>Enum</i>: Issuer, ClusterIssuer<br/>
+            <i>Default</i>: Issuer<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.tls.secretRef
+<sup><sup>[↩ Parent](#sonarrspectls)</sup></sup>
+
+
+
+Use an existing Secret holding a PKCS#12 keystore (e.g. a cert-manager Secret
+with `keystores.pkcs12` enabled)
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the Secret<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspectlssecretrefpasswordsecretref">passwordSecretRef</a></b></td>
+        <td>object</td>
+        <td>
+          Secret key holding the keystore password<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>key</b></td>
+        <td>string</td>
+        <td>
+          Key of the PKCS#12 keystore in the Secret (default: keystore.p12)<br/>
+          <br/>
+            <i>Default</i>: keystore.p12<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.tls.secretRef.passwordSecretRef
+<sup><sup>[↩ Parent](#sonarrspectlssecretref)</sup></sup>
+
+
+
+Secret key holding the keystore password
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>key</b></td>
+        <td>string</td>
+        <td>
+          Key in the secret<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the secret<br/>
+        </td>
+        <td>true</td>
       </tr></tbody>
 </table>
 

@@ -351,6 +351,11 @@ jobs:
           kubectl logs -l app.kubernetes.io/name=sonarr -n default --tail=50 || true
           exit 1
 
+      - name: Install cert-manager
+        run: |
+          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.16.2/cert-manager.yaml
+          kubectl wait --for=condition=Available deployment --all -n cert-manager --timeout=180s
+
       - name: Run E2E tests
         env:
           SONARR_API_KEY: ${{ env.API_KEY }}
