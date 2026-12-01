@@ -136,6 +136,43 @@ spec:
     backup: { interval: 3, retention: 14 }
 ```
 
+### HTTPS (TLS)
+
+Sonarr can serve HTTPS itself on `spec.tls.port` (default `9898`), alongside plain HTTP.
+The Service gets an extra `https` port; probes, Ingress and HTTPRoute keep using HTTP.
+Sonarr only loads the certificate at startup, so the operator restarts the pod when the
+keystore changes (picked up within 5 minutes). Progress is reported in the `TLSReady`
+condition.
+
+With cert-manager (>= 1.14), the operator creates a `Certificate` with a PKCS#12
+keystore in `<name>-sonarr-tls`, protected by a generated password in
+`<name>-sonarr-tls-password`. By default it covers the in-cluster Service DNS names:
+
+```yaml
+spec:
+  tls:
+    enabled: true
+    certManager:
+      issuerRef: { name: my-ca, kind: ClusterIssuer }
+      dnsNames: ["sonarr.example.com"]   # optional
+      renewBefore: 360h                  # optional
+```
+
+Or bring your own Secret holding a PKCS#12 keystore, e.g. one written by a
+cert-manager `Certificate` with `keystores.pkcs12` enabled:
+
+```yaml
+spec:
+  tls:
+    enabled: true
+    secretRef:
+      name: sonarr-keystore
+      key: keystore.p12                  # default
+      passwordSecretRef: { name: sonarr-keystore-password, key: password }
+```
+
+Setting `enabled: false` turns HTTPS off and removes the operator-created `Certificate`.
+
 ### Create child resources
 
 ```yaml

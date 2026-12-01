@@ -637,6 +637,99 @@ spec:
                     nullable: true
                     type: string
                 type: object
+              tls:
+                description: Serve HTTPS from the Sonarr pod itself (optional)
+                nullable: true
+                properties:
+                  certManager:
+                    description: Let the operator create a cert-manager Certificate (requires cert-manager >= 1.14)
+                    nullable: true
+                    properties:
+                      dnsNames:
+                        description: 'DNS names of the certificate (default: the in-cluster Service DNS names)'
+                        items:
+                          type: string
+                        type: array
+                      duration:
+                        description: 'Requested certificate lifetime, e.g. `2160h` (cert-manager default: 90 days)'
+                        nullable: true
+                        type: string
+                      issuerRef:
+                        description: Issuer or ClusterIssuer that signs the certificate
+                        properties:
+                          group:
+                            default: cert-manager.io
+                            description: 'API group of the issuer (default: cert-manager.io)'
+                            type: string
+                          kind:
+                            default: Issuer
+                            description: 'Kind of the issuer (default: Issuer)'
+                            enum:
+                            - Issuer
+                            - ClusterIssuer
+                            type: string
+                          name:
+                            description: Name of the issuer
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      renewBefore:
+                        description: How long before expiry the certificate is renewed, e.g. `360h`
+                        nullable: true
+                        type: string
+                    required:
+                    - issuerRef
+                    type: object
+                  enabled:
+                    default: false
+                    description: 'Enable HTTPS (default: false)'
+                    type: boolean
+                  port:
+                    default: 9898
+                    description: |-
+                      HTTPS port Sonarr listens on; must differ from the container and service ports
+                      (default: 9898)
+                    format: int32
+                    maximum: 65535.0
+                    minimum: 1.0
+                    type: integer
+                  secretRef:
+                    description: |-
+                      Use an existing Secret holding a PKCS#12 keystore (e.g. a cert-manager Secret
+                      with `keystores.pkcs12` enabled)
+                    nullable: true
+                    properties:
+                      key:
+                        default: keystore.p12
+                        description: 'Key of the PKCS#12 keystore in the Secret (default: keystore.p12)'
+                        type: string
+                      name:
+                        description: Name of the Secret
+                        type: string
+                      passwordSecretRef:
+                        description: Secret key holding the keystore password
+                        properties:
+                          key:
+                            description: Key in the secret
+                            type: string
+                          name:
+                            description: Name of the secret
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    required:
+                    - name
+                    - passwordSecretRef
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: secretRef and certManager are mutually exclusive
+                  rule: '!has(self.secretRef) || !has(self.certManager)'
+                - message: enabled TLS requires secretRef or certManager
+                  rule: '!self.enabled || has(self.secretRef) || has(self.certManager)'
               tolerations:
                 default: []
                 description: Tolerations

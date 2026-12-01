@@ -14,3 +14,4 @@ pub mod quality_profile_lifecycle;
 pub mod root_folder_lifecycle;
 pub mod sonarr_instance;
 pub mod tag_lifecycle;
+pub mod tls;

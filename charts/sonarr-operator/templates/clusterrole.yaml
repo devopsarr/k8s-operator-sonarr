@@ -31,6 +31,10 @@ rules:
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # cert-manager (spec.tls.certManager)
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   # Sonarr CRDs
   - apiGroups: ["devopsarr.io"]
     resources: ["*"]
