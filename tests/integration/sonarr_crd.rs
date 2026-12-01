@@ -643,3 +643,65 @@ async fn test_sonarr_rejects_invalid_tls_config() {
     assert!(result.is_ok(), "disabled TLS rejected: {:?}", result.err());
     let _ = api.delete(&name, &DeleteParams::default()).await;
 }
+
+fn sonarr_with_init_container(name: &str, init: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "apiVersion": "devopsarr.io/v1alpha1",
+        "kind": "Sonarr",
+        "metadata": { "name": name, "namespace": TEST_NAMESPACE },
+        "spec": { "initContainer": init }
+    })
+}
+
+/// Test that the user init container gets a default name and rejects reserved names
+#[tokio::test]
+#[ignore = "requires kubernetes cluster - run with: cargo test --test integration -- --ignored"]
+async fn test_sonarr_init_container_name() {
+    let client = test_client().await;
+    ensure_test_namespace(&client)
+        .await
+        .expect("Failed to create test namespace");
+    let api: Api<Sonarr> = Api::namespaced(client.clone(), TEST_NAMESPACE);
+    let params = PatchParams::apply("sonarr-operator-test").force();
+
+    let name = unique_name("init-default");
+    api.patch(
+        &name,
+        &params,
+        &Patch::Apply(&sonarr_with_init_container(
+            &name,
+            serde_json::json!({ "command": ["true"] }),
+        )),
+    )
+    .await
+    .expect("Failed to create Sonarr with init container");
+    let init = api
+        .get(&name)
+        .await
+        .expect("Failed to get Sonarr")
+        .spec
+        .init_container
+        .expect("initContainer should be set");
+    assert_eq!(init.name, "init-user");
+    let _ = api.delete(&name, &DeleteParams::default()).await;
+
+    for (case, init_name) in [
+        ("init-reserved", "init-config"),
+        ("init-main", "sonarr"),
+        ("init-invalid", "Not_A_Name"),
+    ] {
+        let name = unique_name(case);
+        let result = api
+            .patch(
+                &name,
+                &params,
+                &Patch::Apply(&sonarr_with_init_container(
+                    &name,
+                    serde_json::json!({ "name": init_name }),
+                )),
+            )
+            .await;
+        assert!(result.is_err(), "{init_name} should be rejected");
+        let _ = api.delete(&name, &DeleteParams::default()).await;
+    }
+}

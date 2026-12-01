@@ -802,9 +802,23 @@ pub struct PodSecurityContext {
     pub run_as_non_root: Option<bool>,
 }
 
+/// An extra init container that runs after the operator's config.xml setup, with the
+/// same config and media volume mounts as the Sonarr container
 #[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(extend("x-kubernetes-validations" = [{
+    "rule": "self.name != 'init-config' && self.name != 'sonarr'",
+    "message": "name must not be init-config or sonarr (used by the operator)"
+}]))]
 pub struct InitContainerConfig {
+    /// Container name (default: init-user)
+    #[serde(default = "default_user_init_name")]
+    #[schemars(
+        length(min = 1, max = 63),
+        regex(pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+    )]
+    pub name: String,
+
     /// Image for init container (default: busybox:latest)
     #[serde(default = "default_init_image")]
     pub image: String,
@@ -820,6 +834,10 @@ pub struct InitContainerConfig {
     /// Environment variables for init container
     #[serde(default)]
     pub env: Vec<EnvVar>,
+}
+
+fn default_user_init_name() -> String {
+    "init-user".to_string()
 }
 
 fn default_init_image() -> String {

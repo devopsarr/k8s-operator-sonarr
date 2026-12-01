@@ -526,43 +526,7 @@ fn build_deployment(
     ];
 
     // Add user-defined environment variables
-    for env in &instance.spec.env {
-        let env_var = if let Some(ref value) = env.value {
-            EnvVar {
-                name: env.name.clone(),
-                value: Some(value.clone()),
-                ..Default::default()
-            }
-        } else if let Some(ref value_from) = env.value_from {
-            let mut ev = EnvVar {
-                name: env.name.clone(),
-                ..Default::default()
-            };
-            if let Some(ref secret_ref) = value_from.secret_key_ref {
-                ev.value_from = Some(k8s_openapi::api::core::v1::EnvVarSource {
-                    secret_key_ref: Some(k8s_openapi::api::core::v1::SecretKeySelector {
-                        name: secret_ref.name.clone(),
-                        key: secret_ref.key.clone(),
-                        optional: Some(false),
-                    }),
-                    ..Default::default()
-                });
-            } else if let Some(ref cm_ref) = value_from.config_map_key_ref {
-                ev.value_from = Some(k8s_openapi::api::core::v1::EnvVarSource {
-                    config_map_key_ref: Some(k8s_openapi::api::core::v1::ConfigMapKeySelector {
-                        name: cm_ref.name.clone(),
-                        key: cm_ref.key.clone(),
-                        optional: Some(false),
-                    }),
-                    ..Default::default()
-                });
-            }
-            ev
-        } else {
-            continue;
-        };
-        env_vars.push(env_var);
-    }
+    env_vars.extend(instance.spec.env.iter().filter_map(to_env_var));
 
     // Build volume mounts
     let mut volume_mounts: Vec<VolumeMount> = vec![VolumeMount {
@@ -580,6 +544,8 @@ fn build_deployment(
             ..Default::default()
         });
     }
+    // The user init container sees the same config and media volumes (not the TLS keystore)
+    let user_init_mounts = volume_mounts.clone();
 
     // Build volumes
     let mut volumes: Vec<Volume> = vec![Volume {
@@ -871,19 +837,10 @@ echo "Config initialization complete"
 
     // Add user-defined init container if specified
     if let Some(ref init_config) = instance.spec.init_container {
-        let mut init_env = Vec::new();
-        for env in &init_config.env {
-            if let Some(ref value) = env.value {
-                init_env.push(EnvVar {
-                    name: env.name.clone(),
-                    value: Some(value.clone()),
-                    ..Default::default()
-                });
-            }
-        }
+        let init_env: Vec<EnvVar> = init_config.env.iter().filter_map(to_env_var).collect();
 
         init_containers.push(Container {
-            name: "init-config".to_string(),
+            name: init_config.name.clone(),
             image: Some(init_config.image.clone()),
             command: if init_config.command.is_empty() {
                 None
@@ -900,11 +857,7 @@ echo "Config initialization complete"
             } else {
                 Some(init_env)
             },
-            volume_mounts: Some(vec![VolumeMount {
-                name: "config".to_string(),
-                mount_path: "/config".to_string(),
-                ..Default::default()
-            }]),
+            volume_mounts: Some(user_init_mounts),
             ..Default::default()
         });
     }
@@ -1051,6 +1004,43 @@ echo "Config initialization complete"
     };
 
     Ok(deployment)
+}
+
+/// Convert a spec env var; `None` when it has neither a value nor a source
+fn to_env_var(env: &crate::crds::sonarr::EnvVar) -> Option<EnvVar> {
+    if let Some(ref value) = env.value {
+        return Some(EnvVar {
+            name: env.name.clone(),
+            value: Some(value.clone()),
+            ..Default::default()
+        });
+    }
+    let source = env.value_from.as_ref()?;
+    let value_from = if let Some(ref secret_ref) = source.secret_key_ref {
+        k8s_openapi::api::core::v1::EnvVarSource {
+            secret_key_ref: Some(k8s_openapi::api::core::v1::SecretKeySelector {
+                name: secret_ref.name.clone(),
+                key: secret_ref.key.clone(),
+                optional: Some(false),
+            }),
+            ..Default::default()
+        }
+    } else {
+        let cm_ref = source.config_map_key_ref.as_ref()?;
+        k8s_openapi::api::core::v1::EnvVarSource {
+            config_map_key_ref: Some(k8s_openapi::api::core::v1::ConfigMapKeySelector {
+                name: cm_ref.name.clone(),
+                key: cm_ref.key.clone(),
+                optional: Some(false),
+            }),
+            ..Default::default()
+        }
+    };
+    Some(EnvVar {
+        name: env.name.clone(),
+        value_from: Some(value_from),
+        ..Default::default()
+    })
 }
 
 const TLS_HASH_ANNOTATION: &str = "devopsarr.io/tls-keystore-hash";
@@ -1433,4 +1423,129 @@ async fn update_status(
         .map_err(Error::KubeError)?;
 
     Ok((ready, status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crds::SecretKeySelector;
+    use crate::crds::SonarrSpec;
+    use crate::crds::sonarr::{
+        EnvVar as SpecEnvVar, EnvVarSource as SpecEnvVarSource, InitContainerConfig,
+        VolumeMount as SpecVolumeMount,
+    };
+
+    fn sonarr_with_init(init: InitContainerConfig) -> Sonarr {
+        let mut sonarr = Sonarr::new(
+            "media",
+            SonarrSpec {
+                init_container: Some(init),
+                volume_mounts: vec![SpecVolumeMount {
+                    name: "tv".to_string(),
+                    mount_path: "/tv".to_string(),
+                    sub_path: None,
+                    read_only: false,
+                }],
+                ..Default::default()
+            },
+        );
+        sonarr.metadata.namespace = Some("apps".to_string());
+        sonarr
+    }
+
+    fn init_containers(sonarr: &Sonarr) -> Vec<Container> {
+        build_deployment(
+            sonarr,
+            "apps",
+            &OwnerReference::default(),
+            &BTreeMap::new(),
+            None,
+        )
+        .unwrap()
+        .spec
+        .unwrap()
+        .template
+        .spec
+        .unwrap()
+        .init_containers
+        .unwrap()
+    }
+
+    fn user_init(name: Option<&str>) -> InitContainerConfig {
+        let mut init: InitContainerConfig = serde_json::from_value(serde_json::json!({
+            "image": "busybox:latest",
+            "command": ["sh", "-c", "chown -R 1000:1000 /tv"],
+            "env": [
+                { "name": "PLAIN", "value": "1" },
+                { "name": "TOKEN", "valueFrom": { "secretKeyRef": { "name": "s", "key": "k" } } }
+            ]
+        }))
+        .unwrap();
+        if let Some(name) = name {
+            init.name = name.to_string();
+        }
+        init
+    }
+
+    #[test]
+    fn user_init_container_has_unique_default_name() {
+        let containers = init_containers(&sonarr_with_init(user_init(None)));
+        let names: Vec<_> = containers.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["init-config", "init-user"]);
+    }
+
+    #[test]
+    fn user_init_container_uses_custom_name() {
+        let containers = init_containers(&sonarr_with_init(user_init(Some("fix-perms"))));
+        assert_eq!(containers[1].name, "fix-perms");
+    }
+
+    #[test]
+    fn user_init_container_keeps_value_from_and_media_mounts() {
+        let containers = init_containers(&sonarr_with_init(user_init(None)));
+        let user = &containers[1];
+
+        let env = user.env.as_ref().unwrap();
+        assert_eq!(env[0].value.as_deref(), Some("1"));
+        let secret = env[1]
+            .value_from
+            .as_ref()
+            .and_then(|v| v.secret_key_ref.as_ref())
+            .expect("valueFrom should be kept");
+        assert_eq!((secret.name.as_str(), secret.key.as_str()), ("s", "k"));
+
+        let mounts: Vec<_> = user
+            .volume_mounts
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|m| m.mount_path.as_str())
+            .collect();
+        assert_eq!(mounts, vec!["/config", "/tv"]);
+    }
+
+    #[test]
+    fn env_var_without_value_or_source_is_skipped() {
+        let empty = SpecEnvVar {
+            name: "X".to_string(),
+            value: None,
+            value_from: Some(SpecEnvVarSource {
+                secret_key_ref: None,
+                config_map_key_ref: None,
+            }),
+        };
+        assert!(to_env_var(&empty).is_none());
+        let secret = SpecEnvVar {
+            name: "Y".to_string(),
+            value: None,
+            value_from: Some(SpecEnvVarSource {
+                secret_key_ref: Some(SecretKeySelector {
+                    name: "s".to_string(),
+                    key: "k".to_string(),
+                }),
+                config_map_key_ref: None,
+            }),
+        };
+        assert!(to_env_var(&secret).unwrap().value_from.is_some());
+    }
 }
