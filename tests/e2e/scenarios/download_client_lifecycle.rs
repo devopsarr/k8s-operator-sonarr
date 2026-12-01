@@ -1,14 +1,15 @@
-//! E2E tests for SonarrDownloadClient against a real Transmission instance
+//! E2E tests for SonarrDownloadClient against a real NZBGet instance
 //!
 //! Sonarr tests the connection when a download client is saved, so a Ready client
 //! proves that the configured fields, including the password read from a Secret,
-//! reached Sonarr.
+//! reached Sonarr. NZBGet uses plain HTTP basic auth with no IP whitelist, so the
+//! test does not depend on image or network specifics.
 
 use crate::common::*;
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec};
 use k8s_openapi::api::core::v1::{
     Container, ContainerPort, EnvVar, Pod, PodSpec, PodTemplateSpec, Probe, Secret, Service,
-    ServicePort, ServiceSpec, TCPSocketAction, Volume, VolumeMount,
+    ServicePort, ServiceSpec, TCPSocketAction,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -18,20 +19,13 @@ use sonarr_operator::crds::*;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-const TRANSMISSION: &str = "transmission";
-const TRANSMISSION_USER: &str = "e2e";
-const TRANSMISSION_PASSWORD: &str = "e2e-transmission-pass";
+const CLIENT: &str = "nzbget";
+const CLIENT_PORT: i32 = 6789;
+const CLIENT_USER: &str = "e2e";
+const CLIENT_PASSWORD: &str = "e2e-nzbget-pass";
 
-fn config_mount() -> VolumeMount {
-    VolumeMount {
-        name: "config".to_string(),
-        mount_path: "/config".to_string(),
-        ..Default::default()
-    }
-}
-
-async fn deploy_transmission(client: &kube::Client) {
-    let labels = BTreeMap::from([("app".to_string(), TRANSMISSION.to_string())]);
+async fn deploy_nzbget(client: &kube::Client) {
+    let labels = BTreeMap::from([("app".to_string(), CLIENT.to_string())]);
     let env = |name: &str, value: &str| EnvVar {
         name: name.to_string(),
         value: Some(value.to_string()),
@@ -39,7 +33,7 @@ async fn deploy_transmission(client: &kube::Client) {
     };
     let deployment = Deployment {
         metadata: ObjectMeta {
-            name: Some(TRANSMISSION.to_string()),
+            name: Some(CLIENT.to_string()),
             namespace: Some(E2E_NAMESPACE.to_string()),
             ..Default::default()
         },
@@ -55,42 +49,21 @@ async fn deploy_transmission(client: &kube::Client) {
                     ..Default::default()
                 }),
                 spec: Some(PodSpec {
-                    // The image binds RPC to [::] when the pod has IPv6 (as on CI runners),
-                    // where IPv4 callers are then refused or rejected as not whitelisted.
-                    // Seed settings.json so it binds 0.0.0.0 with whitelists off; the image
-                    // only adds the RPC credentials on top.
-                    init_containers: Some(vec![Container {
-                        name: "seed-settings".to_string(),
-                        image: Some("busybox:latest".to_string()),
-                        command: Some(vec![
-                            "sh".to_string(),
-                            "-c".to_string(),
-                            r#"echo '{"rpc-bind-address":"0.0.0.0","rpc-whitelist-enabled":false,"rpc-host-whitelist-enabled":false}' > /config/settings.json"#.to_string(),
-                        ]),
-                        volume_mounts: Some(vec![config_mount()]),
-                        ..Default::default()
-                    }]),
-                    volumes: Some(vec![Volume {
-                        name: "config".to_string(),
-                        empty_dir: Some(Default::default()),
-                        ..Default::default()
-                    }]),
                     containers: vec![Container {
-                        name: TRANSMISSION.to_string(),
-                        image: Some("lscr.io/linuxserver/transmission:latest".to_string()),
+                        name: CLIENT.to_string(),
+                        image: Some("lscr.io/linuxserver/nzbget:latest".to_string()),
                         env: Some(vec![
-                            env("USER", TRANSMISSION_USER),
-                            env("PASS", TRANSMISSION_PASSWORD),
+                            env("NZBGET_USER", CLIENT_USER),
+                            env("NZBGET_PASS", CLIENT_PASSWORD),
                         ]),
                         ports: Some(vec![ContainerPort {
-                            container_port: 9091,
+                            container_port: CLIENT_PORT,
                             ..Default::default()
                         }]),
                         // The daemon starts listening a few seconds after the container
-                        volume_mounts: Some(vec![config_mount()]),
                         readiness_probe: Some(Probe {
                             tcp_socket: Some(TCPSocketAction {
-                                port: IntOrString::Int(9091),
+                                port: IntOrString::Int(CLIENT_PORT),
                                 ..Default::default()
                             }),
                             period_seconds: Some(2),
@@ -107,7 +80,7 @@ async fn deploy_transmission(client: &kube::Client) {
     };
     let service = Service {
         metadata: ObjectMeta {
-            name: Some(TRANSMISSION.to_string()),
+            name: Some(CLIENT.to_string()),
             namespace: Some(E2E_NAMESPACE.to_string()),
             ..Default::default()
         },
@@ -117,7 +90,7 @@ async fn deploy_transmission(client: &kube::Client) {
             cluster_ip: Some("None".to_string()),
             selector: Some(labels),
             ports: Some(vec![ServicePort {
-                port: 9091,
+                port: CLIENT_PORT,
                 ..Default::default()
             }]),
             ..Default::default()
@@ -128,22 +101,22 @@ async fn deploy_transmission(client: &kube::Client) {
     let params = PatchParams::apply("sonarr-e2e-test").force();
     let deployments: Api<Deployment> = Api::namespaced(client.clone(), E2E_NAMESPACE);
     deployments
-        .patch(TRANSMISSION, &params, &Patch::Apply(&deployment))
+        .patch(CLIENT, &params, &Patch::Apply(&deployment))
         .await
-        .expect("Failed to deploy Transmission");
+        .expect("Failed to deploy NZBGet");
     let services: Api<Service> = Api::namespaced(client.clone(), E2E_NAMESPACE);
     services
-        .patch(TRANSMISSION, &params, &Patch::Apply(&service))
+        .patch(CLIENT, &params, &Patch::Apply(&service))
         .await
-        .expect("Failed to create Transmission service");
+        .expect("Failed to create NZBGet service");
 
     // Pod readiness alone is not enough: wait until the RPC endpoint answers through the
-    // Service (Transmission replies 401 to unauthenticated requests)
+    // Service (NZBGet replies 401 to unauthenticated requests)
     let mut last = String::new();
     let reachable = tokio::time::timeout(Duration::from_secs(240), async {
         loop {
-            match transmission_rpc_status(client).await {
-                Ok(401) | Ok(409) => return,
+            match nzbget_rpc_status(client).await {
+                Ok(401) => return,
                 Ok(code) => last = format!("HTTP {code}"),
                 Err(e) => last = e.to_string(),
             }
@@ -153,26 +126,26 @@ async fn deploy_transmission(client: &kube::Client) {
     .await;
     if reachable.is_err() {
         panic!(
-            "Transmission RPC not reachable through its Service (last: {last})\n{}",
-            transmission_diagnostics(client).await
+            "NZBGet RPC not reachable through its Service (last: {last})\n{}",
+            nzbget_diagnostics(client).await
         );
     }
 }
 
-async fn transmission_rpc_status(client: &kube::Client) -> Result<u16, kube::Error> {
+async fn nzbget_rpc_status(client: &kube::Client) -> Result<u16, kube::Error> {
     let request = http::Request::get(format!(
-        "/api/v1/namespaces/{E2E_NAMESPACE}/services/{TRANSMISSION}:9091/proxy/transmission/rpc"
+        "/api/v1/namespaces/{E2E_NAMESPACE}/services/{CLIENT}:{CLIENT_PORT}/proxy/jsonrpc/version"
     ))
     .body(kube::client::Body::from(Vec::new()))
     .expect("valid request");
     Ok(client.send(request).await?.status().as_u16())
 }
 
-async fn transmission_diagnostics(client: &kube::Client) -> String {
+async fn nzbget_diagnostics(client: &kube::Client) -> String {
     let pods: Api<Pod> = Api::namespaced(client.clone(), E2E_NAMESPACE);
     let mut out = String::new();
     let list = pods
-        .list(&ListParams::default().labels(&format!("app={TRANSMISSION}")))
+        .list(&ListParams::default().labels(&format!("app={CLIENT}")))
         .await;
     for pod in list.map(|l| l.items).unwrap_or_default() {
         let name = pod.metadata.name.clone().unwrap_or_default();
@@ -192,19 +165,15 @@ async fn transmission_diagnostics(client: &kube::Client) -> String {
     out
 }
 
-async fn remove_transmission(client: &kube::Client) {
+async fn remove_nzbget(client: &kube::Client) {
     let deployments: Api<Deployment> = Api::namespaced(client.clone(), E2E_NAMESPACE);
-    let _ = deployments
-        .delete(TRANSMISSION, &DeleteParams::default())
-        .await;
+    let _ = deployments.delete(CLIENT, &DeleteParams::default()).await;
     let services: Api<Service> = Api::namespaced(client.clone(), E2E_NAMESPACE);
-    let _ = services
-        .delete(TRANSMISSION, &DeleteParams::default())
-        .await;
+    let _ = services.delete(CLIENT, &DeleteParams::default()).await;
 }
 
 /// Unlike `wait_for_ready`, keep waiting through error conditions: Sonarr's connection
-/// test can fail while Transmission is still starting, and the operator retries.
+/// test can fail while NZBGet is still starting, and the operator retries.
 async fn wait_until_ready(client: &kube::Client, name: &str) -> Result<(), String> {
     let api: Api<SonarrDownloadClient> = Api::namespaced(client.clone(), E2E_NAMESPACE);
     let mut last_error = None;
@@ -232,9 +201,9 @@ async fn test_download_client_with_password_secret() {
     setup_e2e_namespace(&ctx.client)
         .await
         .expect("Failed to setup namespace");
-    deploy_transmission(&ctx.client).await;
+    deploy_nzbget(&ctx.client).await;
 
-    let secret_name = unique_name("e2e-transmission-auth");
+    let secret_name = unique_name("e2e-nzbget-auth");
     let secrets: Api<Secret> = Api::namespaced(ctx.client.clone(), E2E_NAMESPACE);
     let secret = Secret {
         metadata: ObjectMeta {
@@ -244,7 +213,7 @@ async fn test_download_client_with_password_secret() {
         },
         string_data: Some(BTreeMap::from([(
             "password".to_string(),
-            TRANSMISSION_PASSWORD.to_string(),
+            CLIENT_PASSWORD.to_string(),
         )])),
         ..Default::default()
     };
@@ -257,8 +226,8 @@ async fn test_download_client_with_password_secret() {
         .await
         .expect("Failed to create password secret");
 
-    let host = format!("{TRANSMISSION}.{E2E_NAMESPACE}.svc.cluster.local");
-    let dc_name = unique_name("e2e-transmission");
+    let host = format!("{CLIENT}.{E2E_NAMESPACE}.svc.cluster.local");
+    let dc_name = unique_name("e2e-nzbget");
     ctx.register_cleanup("SonarrDownloadClient", E2E_NAMESPACE, &dc_name);
     let dc = SonarrDownloadClient {
         metadata: ObjectMeta {
@@ -273,20 +242,20 @@ async fn test_download_client_with_password_secret() {
             },
             name: dc_name.clone(),
             enable: true,
-            download_client_type: DownloadClientType::Transmission,
+            download_client_type: DownloadClientType::NzbGet,
             priority: 1,
             remove_completed_downloads: true,
             remove_failed_downloads: true,
             tags: vec![],
             config: DownloadClientConfig {
                 host: Some(host.clone()),
-                port: Some(9091),
-                username: Some(TRANSMISSION_USER.to_string()),
+                port: Some(CLIENT_PORT),
+                username: Some(CLIENT_USER.to_string()),
                 password_secret_ref: Some(SecretKeySelector {
                     name: secret_name.clone(),
                     key: "password".to_string(),
                 }),
-                tv_category: Some("tv-test".to_string()),
+                tv_category: Some("Series".to_string()),
                 ..Default::default()
             },
         },
@@ -306,19 +275,19 @@ async fn test_download_client_with_password_secret() {
 
     ctx.cleanup().await;
     let _ = secrets.delete(&secret_name, &DeleteParams::default()).await;
-    remove_transmission(&ctx.client).await;
+    remove_nzbget(&ctx.client).await;
 
     ready.expect("Download client did not become ready");
     let found = found.expect("Download client not found in Sonarr");
-    assert_eq!(found.implementation, "Transmission");
+    assert_eq!(found.implementation, "Nzbget");
     assert_eq!(found.field("host"), Some(&serde_json::json!(host)));
-    assert_eq!(found.field("port"), Some(&serde_json::json!(9091)));
+    assert_eq!(found.field("port"), Some(&serde_json::json!(CLIENT_PORT)));
     assert_eq!(
         found.field("username"),
-        Some(&serde_json::json!(TRANSMISSION_USER))
+        Some(&serde_json::json!(CLIENT_USER))
     );
     assert_eq!(
         found.field("tvCategory"),
-        Some(&serde_json::json!("tv-test"))
+        Some(&serde_json::json!("Series"))
     );
 }
