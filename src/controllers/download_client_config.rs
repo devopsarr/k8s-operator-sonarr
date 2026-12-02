@@ -19,8 +19,9 @@ use crate::crds::download_client_config::{
 };
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrDownloadClientConfig controller

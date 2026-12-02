@@ -14,9 +14,6 @@ pub enum Error {
     #[error("Missing object key: {0}")]
     MissingObjectKey(&'static str),
 
-    #[error("Missing Sonarr reference: {0}")]
-    MissingSonarrRef(String),
-
     #[error("Missing Sonarr API credentials")]
     MissingApiCredentials,
 
@@ -37,12 +34,6 @@ pub enum Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
-
-impl Error {
-    pub fn missing_object_key(key: &'static str) -> Self {
-        Error::MissingObjectKey(key)
-    }
-}
 
 /// Convert sonarr API errors to our error type
 impl<T: std::fmt::Debug> From<sonarr::apis::Error<T>> for Error {

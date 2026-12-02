@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -13,8 +12,9 @@ use crate::crds::auto_tag::{AutoTagImplementation, AutoTagSpecification};
 use crate::crds::{SonarrAutoTag, SonarrAutoTagStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrAutoTag controller
@@ -81,7 +81,6 @@ async fn reconcile_apply(auto_tag: Arc<SonarrAutoTag>, ctx: Arc<Context>) -> Res
     };
 
     // Update status
-    let api: Api<SonarrAutoTag> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = auto_tag
         .status
         .as_ref()
@@ -98,9 +97,7 @@ async fn reconcile_apply(auto_tag: Arc<SonarrAutoTag>, ctx: Arc<Context>) -> Res
         observed_generation: auto_tag.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    api.patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrAutoTag, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

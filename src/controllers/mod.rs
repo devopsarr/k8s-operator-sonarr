@@ -23,7 +23,7 @@ pub mod traits;
 mod utils;
 
 pub use traits::{
-    HasSonarrInstanceRef, REQUEUE_DURATION, get_sonarr_config, run_controller,
-    update_status_failure, update_status_success,
+    HasSonarrInstanceRef, REQUEUE_DURATION, get_api_key, get_sonarr_config, patch_status,
+    reconcile_with_finalizer, run_controller, update_status_failure, update_status_success,
 };
 pub use utils::*;

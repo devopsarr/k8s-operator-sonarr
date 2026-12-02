@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use k8s_openapi::NamespaceResourceScope;
+use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
 use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::{Action, Controller};
@@ -25,13 +26,10 @@ use serde_json::json;
 use tracing::{debug, error, info, warn};
 
 use crate::Context;
-use crate::crds::{FINALIZER, SonarrInstanceRef};
+use crate::crds::{FINALIZER, Sonarr, SonarrInstanceRef};
 use crate::error::{Error, Result};
 
 use super::{ready_condition, update_conditions};
-
-// Re-export the get_sonarr_config from tag module as the canonical implementation
-pub use super::tag::get_sonarr_config;
 
 /// Trait for resource specs that reference a Sonarr instance
 pub trait HasSonarrInstanceRef {
@@ -255,3 +253,98 @@ where
 
 /// Common requeue duration for successful reconciliation
 pub const REQUEUE_DURATION: Duration = Duration::from_secs(300);
+
+/// Patch the status subresource of a Sonarr resource with a merge patch.
+///
+/// This is the shared implementation used by all sub-resource controllers to
+/// write their typed status, replacing the per-controller boilerplate.
+pub async fn patch_status<R, S>(
+    client: &Client,
+    namespace: &str,
+    name: &str,
+    status: &S,
+) -> Result<()>
+where
+    R: Resource<Scope = NamespaceResourceScope> + Clone + Debug + DeserializeOwned + Serialize,
+    R: Resource<DynamicType = ()>,
+    S: Serialize,
+{
+    let api: Api<R> = Api::namespaced(client.clone(), namespace);
+    let status_patch = json!({ "status": status });
+    api.patch_status(name, &PatchParams::default(), &Patch::Merge(&status_patch))
+        .await
+        .map_err(Error::KubeError)?;
+    Ok(())
+}
+
+/// Resolve the Sonarr instance referenced by a sub-resource and return a
+/// ready-to-use API configuration for it.
+pub async fn get_sonarr_config(
+    ctx: &Context,
+    client: &Client,
+    namespace: &str,
+    instance_ref: &SonarrInstanceRef,
+) -> Result<std::sync::Arc<sonarr::apis::configuration::Configuration>> {
+    let instance_namespace = instance_ref.namespace.as_deref().unwrap_or(namespace);
+    let instances: Api<Sonarr> = Api::namespaced(client.clone(), instance_namespace);
+
+    let instance = instances
+        .get(&instance_ref.name)
+        .await
+        .map_err(|_| Error::SonarrInstanceNotFound(instance_ref.name.clone()))?;
+
+    // Check if instance is ready
+    let is_ready = instance
+        .status
+        .as_ref()
+        .map(|s| {
+            s.conditions
+                .iter()
+                .any(|c| c.type_ == "Ready" && c.status == "True")
+        })
+        .unwrap_or(false);
+
+    if !is_ready {
+        return Err(Error::SonarrInstanceNotReady(instance_ref.name.clone()));
+    }
+
+    // Always use the in-cluster Service: status.url is the external Ingress URL when
+    // an Ingress is enabled, which the operator may not be able to reach
+    let url = instance.internal_url(instance_namespace);
+
+    // Get API key
+    let api_key = get_api_key(client, instance_namespace, &instance).await?;
+
+    let instance_key = format!("{}/{}", instance_namespace, instance_ref.name);
+    Ok(ctx
+        .sonarr_client_factory
+        .get_config(&url, &api_key, &instance_key)
+        .await)
+}
+
+/// Read the API key for a Sonarr instance from its Secret.
+pub async fn get_api_key(client: &Client, namespace: &str, instance: &Sonarr) -> Result<String> {
+    let secret_name = if let Some(ref secret_ref) = instance.spec.api_key_secret_ref {
+        secret_ref.name.clone()
+    } else {
+        instance.api_key_secret_name()
+    };
+
+    let secret_key = instance
+        .spec
+        .api_key_secret_ref
+        .as_ref()
+        .map(|s| s.key.clone())
+        .unwrap_or_else(|| "api-key".to_string());
+
+    let secrets: Api<Secret> = Api::namespaced(client.clone(), namespace);
+    let secret = secrets
+        .get(&secret_name)
+        .await
+        .map_err(|_| Error::MissingApiCredentials)?;
+
+    let data = secret.data.ok_or(Error::MissingApiCredentials)?;
+    let api_key_bytes = data.get(&secret_key).ok_or(Error::MissingApiCredentials)?;
+
+    String::from_utf8(api_key_bytes.0.clone()).map_err(|_| Error::MissingApiCredentials)
+}

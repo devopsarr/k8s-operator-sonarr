@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -13,8 +12,9 @@ use crate::crds::notification::NotificationType;
 use crate::crds::{SonarrNotification, SonarrNotificationStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrNotification controller
@@ -104,7 +104,6 @@ async fn reconcile_apply(
     };
 
     // Update status
-    let notifications_api: Api<SonarrNotification> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = notification
         .status
         .as_ref()
@@ -121,10 +120,7 @@ async fn reconcile_apply(
         observed_generation: notification.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    notifications_api
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrNotification, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

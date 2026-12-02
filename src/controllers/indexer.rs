@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use k8s_openapi::api::core::v1::Secret;
-use kube::api::{Api, Patch, PatchParams};
+use kube::api::Api;
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -14,8 +14,9 @@ use crate::crds::indexer::IndexerType;
 use crate::crds::{SonarrIndexer, SonarrIndexerStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrIndexer controller
@@ -87,7 +88,6 @@ async fn reconcile_apply(indexer: Arc<SonarrIndexer>, ctx: Arc<Context>) -> Resu
     };
 
     // Update status
-    let indexers_api: Api<SonarrIndexer> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = indexer
         .status
         .as_ref()
@@ -104,10 +104,7 @@ async fn reconcile_apply(indexer: Arc<SonarrIndexer>, ctx: Arc<Context>) -> Resu
         observed_generation: indexer.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    indexers_api
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrIndexer, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

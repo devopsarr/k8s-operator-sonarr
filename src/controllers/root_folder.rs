@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -12,8 +11,9 @@ use crate::Context;
 use crate::crds::{SonarrRootFolder, SonarrRootFolderStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrRootFolder controller
@@ -62,7 +62,6 @@ async fn reconcile_apply(folder: Arc<SonarrRootFolder>, ctx: Arc<Context>) -> Re
     };
 
     // Update status
-    let folders_api: Api<SonarrRootFolder> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = folder
         .status
         .as_ref()
@@ -81,10 +80,7 @@ async fn reconcile_apply(folder: Arc<SonarrRootFolder>, ctx: Arc<Context>) -> Re
         observed_generation: folder.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    folders_api
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrRootFolder, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

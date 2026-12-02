@@ -1,20 +1,19 @@
 use std::sync::Arc;
 
-use k8s_openapi::api::core::v1::Secret;
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
 
-use sonarr::apis::configuration::Configuration;
 use sonarr::apis::tag_api;
 use sonarr::models::TagResource;
 
 use crate::Context;
-use crate::crds::{Sonarr, SonarrInstanceRef, SonarrTag, SonarrTagStatus};
+use crate::crds::{SonarrTag, SonarrTagStatus};
 use crate::error::{Error, Result};
 
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrTag controller
@@ -70,7 +69,6 @@ async fn reconcile_apply(tag: Arc<SonarrTag>, ctx: Arc<Context>) -> Result<Actio
     };
 
     // Update status
-    let tags_api: Api<SonarrTag> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = tag
         .status
         .as_ref()
@@ -87,10 +85,7 @@ async fn reconcile_apply(tag: Arc<SonarrTag>, ctx: Arc<Context>) -> Result<Actio
         observed_generation: tag.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    tags_api
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrTag, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }
@@ -111,73 +106,4 @@ async fn reconcile_cleanup(tag: Arc<SonarrTag>, ctx: Arc<Context>) -> Result<Act
     }
 
     Ok(Action::await_change())
-}
-
-pub async fn get_sonarr_config(
-    ctx: &Context,
-    client: &Client,
-    namespace: &str,
-    instance_ref: &SonarrInstanceRef,
-) -> Result<Arc<Configuration>> {
-    let instance_namespace = instance_ref.namespace.as_deref().unwrap_or(namespace);
-    let instances: Api<Sonarr> = Api::namespaced(client.clone(), instance_namespace);
-
-    let instance = instances
-        .get(&instance_ref.name)
-        .await
-        .map_err(|_| Error::SonarrInstanceNotFound(instance_ref.name.clone()))?;
-
-    // Check if instance is ready
-    let is_ready = instance
-        .status
-        .as_ref()
-        .map(|s| {
-            s.conditions
-                .iter()
-                .any(|c| c.type_ == "Ready" && c.status == "True")
-        })
-        .unwrap_or(false);
-
-    if !is_ready {
-        return Err(Error::SonarrInstanceNotReady(instance_ref.name.clone()));
-    }
-
-    // Always use the in-cluster Service: status.url is the external Ingress URL when
-    // an Ingress is enabled, which the operator may not be able to reach
-    let url = instance.internal_url(instance_namespace);
-
-    // Get API key
-    let api_key = get_api_key(client, instance_namespace, &instance).await?;
-
-    let instance_key = format!("{}/{}", instance_namespace, instance_ref.name);
-    Ok(ctx
-        .sonarr_client_factory
-        .get_config(&url, &api_key, &instance_key)
-        .await)
-}
-
-pub async fn get_api_key(client: &Client, namespace: &str, instance: &Sonarr) -> Result<String> {
-    let secret_name = if let Some(ref secret_ref) = instance.spec.api_key_secret_ref {
-        secret_ref.name.clone()
-    } else {
-        instance.api_key_secret_name()
-    };
-
-    let secret_key = instance
-        .spec
-        .api_key_secret_ref
-        .as_ref()
-        .map(|s| s.key.clone())
-        .unwrap_or_else(|| "api-key".to_string());
-
-    let secrets: Api<Secret> = Api::namespaced(client.clone(), namespace);
-    let secret = secrets
-        .get(&secret_name)
-        .await
-        .map_err(|_| Error::MissingApiCredentials)?;
-
-    let data = secret.data.ok_or(Error::MissingApiCredentials)?;
-    let api_key_bytes = data.get(&secret_key).ok_or(Error::MissingApiCredentials)?;
-
-    String::from_utf8(api_key_bytes.0.clone()).map_err(|_| Error::MissingApiCredentials)
 }
