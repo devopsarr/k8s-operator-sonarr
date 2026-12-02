@@ -1200,7 +1200,7 @@ Download clients are used to download releases (qBittorrent, Transmission, SABnz
         <td>
           Download client type<br/>
           <br/>
-            <i>Enum</i>: Aria2, Deluge, Flood, Hadouken, Nzbget, Nzbvortex, Pneumatic, QBittorrent, RTorrent, Sabnzbd, TorrentBlackhole, TorrentDownloadStation, Transmission, UsenetBlackhole, UsenetDownloadStation, UTorrent, Vuze<br/>
+            <i>Enum</i>: Aria2, Deluge, Flood, Hadouken, NzbGet, NzbVortex, Pneumatic, QBittorrent, RTorrent, SABnzbd, TorrentBlackhole, TorrentDownloadStation, Transmission, UsenetBlackhole, UsenetDownloadStation, UTorrent, Vuze<br/>
         </td>
         <td>true</td>
       </tr><tr>

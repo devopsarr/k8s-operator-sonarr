@@ -185,12 +185,12 @@ spec:
                 - Deluge
                 - Flood
                 - Hadouken
-                - Nzbget
-                - Nzbvortex
+                - NzbGet
+                - NzbVortex
                 - Pneumatic
                 - QBittorrent
                 - RTorrent
-                - Sabnzbd
+                - SABnzbd
                 - TorrentBlackhole
                 - TorrentDownloadStation
                 - Transmission
