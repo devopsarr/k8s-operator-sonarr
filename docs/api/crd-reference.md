@@ -7084,6 +7084,8 @@ This CRD creates:
         <td>object</td>
         <td>
           Init container configuration (for custom init logic)<br/>
+          <br/>
+            <i>Validations</i>:<li>self.name != 'init-config' && self.name != 'sonarr': name must not be init-config or sonarr (used by the operator)</li>
         </td>
         <td>false</td>
       </tr><tr>
@@ -8062,6 +8064,15 @@ Init container configuration (for custom init logic)
           Image for init container (default: busybox:latest)<br/>
           <br/>
             <i>Default</i>: busybox:latest<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Container name (default: init-user)<br/>
+          <br/>
+            <i>Default</i>: init-user<br/>
         </td>
         <td>false</td>
       </tr></tbody>

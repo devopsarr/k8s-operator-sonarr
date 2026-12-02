@@ -10,6 +10,7 @@ pub mod download_client_lifecycle;
 pub mod error_recovery;
 pub mod host_config;
 pub mod indexer_config_lifecycle;
+pub mod init_container;
 pub mod quality_profile_lifecycle;
 pub mod root_folder_lifecycle;
 pub mod sonarr_instance;

@@ -525,7 +525,17 @@ spec:
                     default: busybox:latest
                     description: 'Image for init container (default: busybox:latest)'
                     type: string
+                  name:
+                    default: init-user
+                    description: 'Container name (default: init-user)'
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                    type: string
                 type: object
+                x-kubernetes-validations:
+                - message: name must not be init-config or sonarr (used by the operator)
+                  rule: self.name != 'init-config' && self.name != 'sonarr'
               nodeSelector:
                 additionalProperties:
                   type: string
