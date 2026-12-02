@@ -19,7 +19,6 @@ metadata:
 spec:
   group: devopsarr.io
   names:
-    categories: []
     kind: SonarrIndexerConfig
     plural: sonarrindexerconfigs
     shortNames:
