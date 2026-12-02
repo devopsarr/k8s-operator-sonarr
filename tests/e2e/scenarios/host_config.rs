@@ -153,7 +153,7 @@ async fn deployment_template_hash(client: &kube::Client) -> Option<String> {
     use k8s_openapi::api::apps::v1::Deployment;
     let deployments: Api<Deployment> = Api::namespaced(client.clone(), SONARR_NAMESPACE);
     let deployment = deployments.get("sonarr-sonarr").await.ok()?;
-    serde_json::to_string(&deployment.spec?.template).ok()
+    serde_json::to_string(&deployment.spec.template).ok()
 }
 
 async fn wait_for_host_config(

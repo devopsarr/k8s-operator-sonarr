@@ -73,7 +73,7 @@ async fn pod_hash(deployments: &Api<Deployment>) -> Option<String> {
         .get(DEPLOYMENT)
         .await
         .ok()?
-        .spec?
+        .spec
         .template
         .metadata?
         .annotations?

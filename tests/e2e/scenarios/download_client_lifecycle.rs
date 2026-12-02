@@ -37,7 +37,7 @@ async fn deploy_nzbget(client: &kube::Client) {
             namespace: Some(E2E_NAMESPACE.to_string()),
             ..Default::default()
         },
-        spec: Some(DeploymentSpec {
+        spec: DeploymentSpec {
             replicas: Some(1),
             selector: LabelSelector {
                 match_labels: Some(labels.clone()),
@@ -75,7 +75,7 @@ async fn deploy_nzbget(client: &kube::Client) {
                 }),
             },
             ..Default::default()
-        }),
+        },
         ..Default::default()
     };
     let service = Service {

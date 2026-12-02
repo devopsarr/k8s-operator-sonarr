@@ -588,6 +588,7 @@ fn build_deployment(
         if let Some(ref ed) = v.empty_dir {
             volume.empty_dir = Some(k8s_openapi::api::core::v1::EmptyDirVolumeSource {
                 medium: ed.medium.clone(),
+                mode: None,
                 size_limit: ed.size_limit.clone().map(Quantity),
             });
         }
@@ -965,7 +966,7 @@ echo "Config initialization complete"
             owner_references: Some(vec![owner_ref.clone()]),
             ..Default::default()
         },
-        spec: Some(DeploymentSpec {
+        spec: DeploymentSpec {
             replicas: Some(instance.spec.replicas),
             selector: LabelSelector {
                 match_labels: Some(labels.clone()),
@@ -999,7 +1000,7 @@ echo "Config initialization complete"
                 }),
             },
             ..Default::default()
-        }),
+        },
         ..Default::default()
     };
 
@@ -1463,7 +1464,6 @@ mod tests {
         )
         .unwrap()
         .spec
-        .unwrap()
         .template
         .spec
         .unwrap()

@@ -19,7 +19,6 @@ metadata:
 spec:
   group: devopsarr.io
   names:
-    categories: []
     kind: SonarrNotification
     plural: sonarrnotifications
     shortNames:
