@@ -2137,7 +2137,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "assert-json-diff",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures",
  "http",
