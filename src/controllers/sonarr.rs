@@ -428,12 +428,6 @@ async fn reconcile_secret(
     // Generate a random API key
     let api_key = generate_api_key();
 
-    let mut data = BTreeMap::new();
-    data.insert(
-        "api-key".to_string(),
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &api_key),
-    );
-
     let secret = Secret {
         metadata: ObjectMeta {
             name: Some(secret_name.clone()),
@@ -458,13 +452,12 @@ async fn reconcile_secret(
     Ok(())
 }
 
+/// Generate a cryptographically random API key (16 random bytes, hex-encoded to 32 chars).
 fn generate_api_key() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    format!("{:032x}", timestamp)
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)
+        .expect("failed to obtain cryptographically secure random bytes");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 async fn reconcile_deployment(
