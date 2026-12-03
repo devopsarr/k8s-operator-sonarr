@@ -653,6 +653,15 @@ set_config_value() {
     fi
 }
 
+# Function to remove an XML element (and its surrounding whitespace) using sed
+remove_config_value() {
+    element="$1"
+    if grep -q "<${element}>" "$CONFIG_FILE"; then
+        sed -i "/<${element}>.*<\/${element}>/d" "$CONFIG_FILE"
+        echo "Removed ${element}"
+    fi
+}
+
 if [ ! -f "$CONFIG_FILE" ]; then
     # Create minimal config.xml
     cat > "$CONFIG_FILE" << 'XMLEOF'
@@ -692,6 +701,25 @@ if [ "$SONARR_ENABLE_SSL" = "True" ]; then
     set_config_value "SslPort" "$SONARR_SSL_PORT"
     set_config_value "SslCertPath" "$SONARR_SSL_CERT_PATH"
     set_config_value "SslCertPassword" "$SONARR_SSL_CERT_PASSWORD"
+fi
+
+# Database is owned by the operator: the Postgres* elements are written when
+# Postgres is configured and removed otherwise, so switching back to SQLite
+# takes effect on the next pod start.
+if [ -n "$SONARR_PG_HOST" ]; then
+    set_config_value "PostgresHost" "$SONARR_PG_HOST"
+    set_config_value "PostgresPort" "$SONARR_PG_PORT"
+    set_config_value "PostgresUser" "$SONARR_PG_USER"
+    set_config_value "PostgresPassword" "$SONARR_PG_PASSWORD"
+    set_config_value "PostgresMainDb" "$SONARR_PG_MAIN_DB"
+    set_config_value "PostgresLogDb" "$SONARR_PG_LOG_DB"
+else
+    remove_config_value "PostgresHost"
+    remove_config_value "PostgresPort"
+    remove_config_value "PostgresUser"
+    remove_config_value "PostgresPassword"
+    remove_config_value "PostgresMainDb"
+    remove_config_value "PostgresLogDb"
 fi
 
 # Ensure proper permissions
@@ -796,6 +824,38 @@ echo "Config initialization complete"
                 secret_key_ref: Some(k8s_openapi::api::core::v1::SecretKeySelector {
                     name: state.tls.password.name.clone(),
                     key: state.tls.password.key.clone(),
+                    optional: Some(false),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    }
+
+    // Postgres connection settings; the password comes from a Secret
+    if let Some(pg) = instance
+        .spec
+        .database
+        .postgres
+        .as_ref()
+        .filter(|_| instance.spec.database.r#type == "postgres")
+    {
+        let value = |name: &str, value: String| EnvVar {
+            name: name.to_string(),
+            value: Some(value),
+            ..Default::default()
+        };
+        init_env.push(value("SONARR_PG_HOST", pg.host.clone()));
+        init_env.push(value("SONARR_PG_PORT", pg.port.to_string()));
+        init_env.push(value("SONARR_PG_USER", pg.user.clone()));
+        init_env.push(value("SONARR_PG_MAIN_DB", pg.main_db.clone()));
+        init_env.push(value("SONARR_PG_LOG_DB", pg.log_db.clone()));
+        init_env.push(EnvVar {
+            name: "SONARR_PG_PASSWORD".to_string(),
+            value_from: Some(k8s_openapi::api::core::v1::EnvVarSource {
+                secret_key_ref: Some(k8s_openapi::api::core::v1::SecretKeySelector {
+                    name: pg.password_secret_ref.name.clone(),
+                    key: pg.password_secret_ref.key.clone(),
                     optional: Some(false),
                 }),
                 ..Default::default()
@@ -1531,5 +1591,93 @@ mod tests {
             }),
         };
         assert!(to_env_var(&secret).unwrap().value_from.is_some());
+    }
+
+    fn sonarr_with_postgres() -> Sonarr {
+        let mut sonarr = Sonarr::new(
+            "media",
+            SonarrSpec {
+                database: crate::crds::sonarr::DatabaseConfig {
+                    r#type: "postgres".to_string(),
+                    postgres: Some(crate::crds::sonarr::PostgresConfig {
+                        host: "pg.example".to_string(),
+                        port: 5432,
+                        user: "sonarr".to_string(),
+                        password_secret_ref: SecretKeySelector {
+                            name: "pg".to_string(),
+                            key: "password".to_string(),
+                        },
+                        main_db: "sonarr-main".to_string(),
+                        log_db: "sonarr-log".to_string(),
+                    }),
+                },
+                ..Default::default()
+            },
+        );
+        sonarr.metadata.namespace = Some("apps".to_string());
+        sonarr
+    }
+
+    fn init_config_container(sonarr: &Sonarr) -> Container {
+        init_containers(sonarr)
+            .into_iter()
+            .find(|c| c.name.as_str() == "init-config")
+            .expect("init-config container")
+    }
+
+    #[test]
+    fn postgres_env_vars_are_injected() {
+        let container = init_config_container(&sonarr_with_postgres());
+        let env = container.env.as_ref().unwrap();
+
+        let by_name = |name: &str| -> Option<&EnvVar> { env.iter().find(|e| e.name == name) };
+        assert_eq!(
+            by_name("SONARR_PG_HOST").and_then(|e| e.value.as_deref()),
+            Some("pg.example")
+        );
+        assert_eq!(
+            by_name("SONARR_PG_PORT").and_then(|e| e.value.as_deref()),
+            Some("5432")
+        );
+        assert_eq!(
+            by_name("SONARR_PG_USER").and_then(|e| e.value.as_deref()),
+            Some("sonarr")
+        );
+        assert_eq!(
+            by_name("SONARR_PG_MAIN_DB").and_then(|e| e.value.as_deref()),
+            Some("sonarr-main")
+        );
+        assert_eq!(
+            by_name("SONARR_PG_LOG_DB").and_then(|e| e.value.as_deref()),
+            Some("sonarr-log")
+        );
+        let password = by_name("SONARR_PG_PASSWORD")
+            .and_then(|e| e.value_from.as_ref())
+            .and_then(|v| v.secret_key_ref.as_ref())
+            .expect("password should come from a secret");
+        assert_eq!(
+            (password.name.as_str(), password.key.as_str()),
+            ("pg", "password")
+        );
+    }
+
+    #[test]
+    fn postgres_env_vars_absent_for_sqlite() {
+        let container = init_config_container(&sonarr_with_init(user_init(None)));
+        let env = container.env.as_ref().unwrap();
+        assert!(env.iter().all(|e| !e.name.starts_with("SONARR_PG_")));
+    }
+
+    #[test]
+    fn init_script_manages_postgres_elements() {
+        let container = init_config_container(&sonarr_with_postgres());
+        let script = container
+            .command
+            .as_ref()
+            .and_then(|c| c.last())
+            .expect("script is the last command arg");
+        assert!(script.contains("set_config_value \"PostgresHost\""));
+        assert!(script.contains("set_config_value \"PostgresPassword\""));
+        assert!(script.contains("remove_config_value \"PostgresHost\""));
     }
 }
