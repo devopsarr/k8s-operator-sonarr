@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - name: Generate helm-templated CRDs into the chart
         run: cargo run --bin crdgen -- --split charts/sonarr-operator/templates/crds
           --helm
@@ -123,7 +123,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - name: Regenerate helm-wrapped CRDs into the chart
         run: cargo run --bin crdgen -- --split charts/sonarr-operator/templates/crds
           --helm
@@ -266,7 +266,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
 
       - name: Download CRDs artifact
         uses: actions/download-artifact@v4
