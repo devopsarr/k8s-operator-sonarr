@@ -63,7 +63,7 @@ jobs:
           git config --global user.name "devopsarr[bot]"
           git config --global user.email "127950054+devopsarr[bot]@users.noreply.github.com"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ steps.DevOpsArrBOT.outputs.token }}
@@ -111,7 +111,7 @@ jobs:
             runner: ubuntu-24.04-arm
             arch: arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.version || needs.release-please.outputs.operator_tag }}
 
@@ -255,7 +255,7 @@ jobs:
           app_id: '305652'
           private_key: ${{ secrets.DEVOPSARRBOT_PRIVATE_KEY }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Pull the tagged release commit so Chart.yaml has the right version.
           # For manual runs, `version` is the operator tag (e.g. v0.2.0); the chart
@@ -345,7 +345,7 @@ jobs:
           app_id: '305652'
           private_key: ${{ secrets.DEVOPSARRBOT_PRIVATE_KEY }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           token: ${{ steps.DevOpsArrBOT.outputs.token }}
