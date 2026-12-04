@@ -263,7 +263,7 @@ jobs:
           ref: ${{ inputs.version || needs.release-please.outputs.chart_tag }}
           token: ${{ steps.DevOpsArrBOT.outputs.token }}
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - uses: sigstore/cosign-installer@v4.1.4
 
       # cosign resolves the OCI ref via ~/.docker/config.json;
@@ -357,7 +357,7 @@ jobs:
         with:
           go-version: '1.22'
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
 
       - name: Generate helm-templated CRDs into the chart
         run: |
