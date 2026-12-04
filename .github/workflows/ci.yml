@@ -78,7 +78,7 @@ jobs:
             --show-only 'templates/crds/*.yaml' \
             > artifacts/crds/all.yaml
       - name: Upload CRDs artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crds
           path: artifacts/crds/
@@ -96,7 +96,7 @@ jobs:
         with:
           go-version: '1.22'
       - name: Download CRDs artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crds
           path: artifacts/crds/
@@ -107,7 +107,7 @@ jobs:
           mkdir -p docs/api
           crdoc --resources artifacts/crds --output docs/api/crd-reference.md
       - name: Upload documentation artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: docs
           path: docs/api/
@@ -212,7 +212,7 @@ jobs:
           shared-key: integration-test
 
       - name: Download CRDs artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crds
           path: artifacts/crds/
@@ -269,7 +269,7 @@ jobs:
       - uses: azure/setup-helm@v4
 
       - name: Download CRDs artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crds
           path: artifacts/crds/
