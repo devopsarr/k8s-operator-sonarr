@@ -96,9 +96,82 @@ pub struct SonarrSpec {
     #[serde(default)]
     pub config: SonarrConfig,
 
+    /// Database configuration (optional; defaults to the built-in SQLite database)
+    #[serde(default)]
+    pub database: DatabaseConfig,
+
     /// Serve HTTPS from the Sonarr pod itself (optional)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsConfig>,
+}
+
+/// Database backend for the Sonarr instance.
+///
+/// Sonarr stores its data in SQLite by default. Setting `type` to `postgres`
+/// (with a `postgres` block) makes the init container write the `Postgres*`
+/// connection settings to `config.xml` at pod start, so Sonarr uses an
+/// external PostgreSQL server instead.
+///
+/// Sonarr needs two databases (`mainDb` and `logDb`) and does not create them;
+/// they must exist before the instance starts.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(extend("x-kubernetes-validations" = [
+    {
+        "rule": "self.type != 'postgres' || has(self.postgres)",
+        "message": "type 'postgres' requires a postgres block"
+    }
+]))]
+pub struct DatabaseConfig {
+    /// Database type: `sqlite` (default) or `postgres`
+    #[serde(default = "default_database_type")]
+    pub r#type: String,
+
+    /// PostgreSQL connection settings (required when `type` is `postgres`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postgres: Option<PostgresConfig>,
+}
+
+fn default_database_type() -> String {
+    "sqlite".to_string()
+}
+
+/// PostgreSQL connection settings written to `config.xml` by the init container.
+#[derive(Deserialize, Serialize, Clone, Debug, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PostgresConfig {
+    /// Hostname of the PostgreSQL server
+    pub host: String,
+
+    /// Port of the PostgreSQL server (default: 5432)
+    #[serde(default = "default_postgres_port")]
+    pub port: i32,
+
+    /// PostgreSQL user
+    pub user: String,
+
+    /// Secret key holding the PostgreSQL password
+    pub password_secret_ref: SecretKeySelector,
+
+    /// Name of the main database (default: sonarr-main)
+    #[serde(default = "default_postgres_main_db")]
+    pub main_db: String,
+
+    /// Name of the log database (default: sonarr-log)
+    #[serde(default = "default_postgres_log_db")]
+    pub log_db: String,
+}
+
+fn default_postgres_port() -> i32 {
+    5432
+}
+
+fn default_postgres_main_db() -> String {
+    "sonarr-main".to_string()
+}
+
+fn default_postgres_log_db() -> String {
+    "sonarr-log".to_string()
 }
 
 /// In-pod TLS: Sonarr serves HTTPS on `port` next to plain HTTP on the container port.
@@ -444,6 +517,7 @@ impl Default for SonarrSpec {
             init_container: None,
             api_key_secret_ref: None,
             config: SonarrConfig::default(),
+            database: DatabaseConfig::default(),
             tls: None,
         }
     }

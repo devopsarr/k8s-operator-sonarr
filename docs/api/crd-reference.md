@@ -7039,6 +7039,16 @@ This CRD creates:
         </td>
         <td>false</td>
       </tr><tr>
+        <td><b><a href="#sonarrspecdatabase">database</a></b></td>
+        <td>object</td>
+        <td>
+          Database configuration (optional; defaults to the built-in SQLite database)<br/>
+          <br/>
+            <i>Validations</i>:<li>self.type != 'postgres' || has(self.postgres): type 'postgres' requires a postgres block</li>
+            <i>Default</i>: map[type:]<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
         <td><b><a href="#sonarrspecenvindex">env</a></b></td>
         <td>[]object</td>
         <td>
@@ -7632,6 +7642,145 @@ Update settings. Container images normally manage updates themselves
           Script path, used when `mechanism` is `script`<br/>
         </td>
         <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.database
+<sup><sup>[↩ Parent](#sonarrspec)</sup></sup>
+
+
+
+Database configuration (optional; defaults to the built-in SQLite database)
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b><a href="#sonarrspecdatabasepostgres">postgres</a></b></td>
+        <td>object</td>
+        <td>
+          PostgreSQL connection settings (required when `type` is `postgres`)<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>type</b></td>
+        <td>string</td>
+        <td>
+          Database type: `sqlite` (default) or `postgres`<br/>
+          <br/>
+            <i>Default</i>: sqlite<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.database.postgres
+<sup><sup>[↩ Parent](#sonarrspecdatabase)</sup></sup>
+
+
+
+PostgreSQL connection settings (required when `type` is `postgres`)
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>host</b></td>
+        <td>string</td>
+        <td>
+          Hostname of the PostgreSQL server<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b><a href="#sonarrspecdatabasepostgrespasswordsecretref">passwordSecretRef</a></b></td>
+        <td>object</td>
+        <td>
+          Secret key holding the PostgreSQL password<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>user</b></td>
+        <td>string</td>
+        <td>
+          PostgreSQL user<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>logDb</b></td>
+        <td>string</td>
+        <td>
+          Name of the log database (default: sonarr-log)<br/>
+          <br/>
+            <i>Default</i>: sonarr-log<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>mainDb</b></td>
+        <td>string</td>
+        <td>
+          Name of the main database (default: sonarr-main)<br/>
+          <br/>
+            <i>Default</i>: sonarr-main<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>port</b></td>
+        <td>integer</td>
+        <td>
+          Port of the PostgreSQL server (default: 5432)<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
+            <i>Default</i>: 5432<br/>
+        </td>
+        <td>false</td>
+      </tr></tbody>
+</table>
+
+
+### Sonarr.spec.database.postgres.passwordSecretRef
+<sup><sup>[↩ Parent](#sonarrspecdatabasepostgres)</sup></sup>
+
+
+
+Secret key holding the PostgreSQL password
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody><tr>
+        <td><b>key</b></td>
+        <td>string</td>
+        <td>
+          Key in the secret<br/>
+        </td>
+        <td>true</td>
+      </tr><tr>
+        <td><b>name</b></td>
+        <td>string</td>
+        <td>
+          Name of the secret<br/>
+        </td>
+        <td>true</td>
       </tr></tbody>
 </table>
 

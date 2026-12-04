@@ -1,0 +1,48 @@
+# Sonarr instance backed by an external PostgreSQL database.
+#
+# Prerequisites:
+#   1. The sonarr-operator chart must be installed in the cluster.
+#   2. A PostgreSQL server reachable from the cluster, with two databases
+#      already created (Sonarr does not create them):
+#
+#        CREATE DATABASE "sonarr-main";
+#        CREATE DATABASE "sonarr-log";
+#
+#   3. A Secret holding the PostgreSQL password:
+#
+#        kubectl create secret generic sonarr-pg \
+#          --from-literal=password="changeme" \
+#          -n default
+#
+# Apply:
+#   kubectl apply -f sonarr-postgres.yaml
+#   kubectl wait sonarr/sonarr --for=condition=Ready --timeout=5m
+---
+apiVersion: devopsarr.io/v1alpha1
+kind: Sonarr
+metadata:
+  name: sonarr
+  namespace: default
+spec:
+  apiKeySecretRef:
+    name: sonarr-api-key
+    key: api-key
+
+  service:
+    serviceType: ClusterIP
+
+  # Use an external PostgreSQL server instead of the built-in SQLite database.
+  database:
+    type: postgres
+    postgres:
+      host: sonarr-pg.example.com
+      port: 5432
+      user: sonarr
+      passwordSecretRef:
+        name: sonarr-pg
+        key: password
+      mainDb: sonarr-main
+      logDb: sonarr-log
+
+  config:
+    authenticationMethod: None

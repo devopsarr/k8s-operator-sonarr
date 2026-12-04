@@ -173,6 +173,38 @@ spec:
 
 Setting `enabled: false` turns HTTPS off and removes the operator-created `Certificate`.
 
+### PostgreSQL database
+
+By default Sonarr stores its data in a SQLite database on the config PVC. To use an
+external PostgreSQL server instead, set `spec.database`:
+
+```yaml
+spec:
+  database:
+    type: postgres
+    postgres:
+      host: sonarr-pg.example.com
+      port: 5432
+      user: sonarr
+      passwordSecretRef: { name: sonarr-pg, key: password }
+      mainDb: sonarr-main   # default
+      logDb: sonarr-log     # default
+```
+
+The operator writes the `Postgres*` connection settings to `config.xml` in the
+`init-config` init container on every pod start, so the database backend is always
+owned by the operator. The password is read from the referenced Secret and never
+stored in the manifest.
+
+Notes:
+
+- Sonarr needs **two** databases (`mainDb` and `logDb`) and does **not** create them.
+  Create them ahead of time (e.g. `CREATE DATABASE "sonarr-main"; CREATE DATABASE "sonarr-log";`).
+- This is intended for **fresh** instances. Migrating an existing SQLite database to
+  Postgres is not supported by Sonarr and is not handled by the operator.
+- Setting `type: sqlite` (or omitting `database`) removes the `Postgres*` settings,
+  so switching back to SQLite takes effect on the next pod start.
+
 ### Create child resources
 
 ```yaml

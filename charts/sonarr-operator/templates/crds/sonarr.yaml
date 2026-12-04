@@ -296,6 +296,60 @@ spec:
                     nullable: true
                     type: string
                 type: object
+              database:
+                default:
+                  type: ''
+                description: Database configuration (optional; defaults to the built-in SQLite database)
+                properties:
+                  postgres:
+                    description: PostgreSQL connection settings (required when `type` is `postgres`)
+                    nullable: true
+                    properties:
+                      host:
+                        description: Hostname of the PostgreSQL server
+                        type: string
+                      logDb:
+                        default: sonarr-log
+                        description: 'Name of the log database (default: sonarr-log)'
+                        type: string
+                      mainDb:
+                        default: sonarr-main
+                        description: 'Name of the main database (default: sonarr-main)'
+                        type: string
+                      passwordSecretRef:
+                        description: Secret key holding the PostgreSQL password
+                        properties:
+                          key:
+                            description: Key in the secret
+                            type: string
+                          name:
+                            description: Name of the secret
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      port:
+                        default: 5432
+                        description: 'Port of the PostgreSQL server (default: 5432)'
+                        format: int32
+                        type: integer
+                      user:
+                        description: PostgreSQL user
+                        type: string
+                    required:
+                    - host
+                    - passwordSecretRef
+                    - user
+                    type: object
+                  type:
+                    default: sqlite
+                    description: 'Database type: `sqlite` (default) or `postgres`'
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: type 'postgres' requires a postgres block
+                  rule: self.type != 'postgres' || has(self.postgres)
               env:
                 default: []
                 description: Environment variables
