@@ -1200,7 +1200,7 @@ Download clients are used to download releases (qBittorrent, Transmission, SABnz
         <td>
           Download client type<br/>
           <br/>
-            <i>Enum</i>: Aria2, Deluge, Flood, Hadouken, Nzbget, Nzbvortex, Pneumatic, QBittorrent, RTorrent, Sabnzbd, TorrentBlackhole, TorrentDownloadStation, Transmission, UsenetBlackhole, UsenetDownloadStation, UTorrent, Vuze<br/>
+            <i>Enum</i>: Aria2, Deluge, Flood, Hadouken, NzbGet, NzbVortex, Pneumatic, QBittorrent, RTorrent, SABnzbd, TorrentBlackhole, TorrentDownloadStation, Transmission, UsenetBlackhole, UsenetDownloadStation, UTorrent, Vuze<br/>
         </td>
         <td>true</td>
       </tr><tr>
@@ -6982,7 +6982,7 @@ Auto-generated derived type for SonarrSpec via `CustomResource`
 
 This CRD creates:
 - A Deployment with the Sonarr container
-- An init container for database migrations
+- An init container that writes config.xml with the operator-managed settings
 - A Service to expose Sonarr
 - A PersistentVolumeClaim for configuration storage
 - Optional Ingress for external access<br/>
@@ -7008,7 +7008,7 @@ Sonarr is the main CRD that deploys and manages a Sonarr instance
 
 This CRD creates:
 - A Deployment with the Sonarr container
-- An init container for database migrations
+- An init container that writes config.xml with the operator-managed settings
 - A Service to expose Sonarr
 - A PersistentVolumeClaim for configuration storage
 - Optional Ingress for external access

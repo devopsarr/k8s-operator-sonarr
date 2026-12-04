@@ -29,10 +29,10 @@ use crate::Context;
 use crate::crds::{FINALIZER, LABEL_APP, LABEL_INSTANCE, LABEL_MANAGED_BY, Sonarr, SonarrStatus};
 use crate::error::{Error, Result};
 
+use super::get_api_key;
 use super::host_config;
-use super::tag::get_api_key;
 use super::tls::{self, TlsState};
-use super::{now, progressing_condition, ready_condition, update_conditions};
+use super::{now, patch_status, progressing_condition, ready_condition, update_conditions};
 
 /// Start the Sonarr controller
 pub async fn run(client: Client, context: Arc<Context>) {
@@ -428,12 +428,6 @@ async fn reconcile_secret(
     // Generate a random API key
     let api_key = generate_api_key();
 
-    let mut data = BTreeMap::new();
-    data.insert(
-        "api-key".to_string(),
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &api_key),
-    );
-
     let secret = Secret {
         metadata: ObjectMeta {
             name: Some(secret_name.clone()),
@@ -458,13 +452,11 @@ async fn reconcile_secret(
     Ok(())
 }
 
+/// Generate a cryptographically random API key (16 random bytes, hex-encoded to 32 chars).
 fn generate_api_key() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    format!("{:032x}", timestamp)
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("failed to obtain cryptographically secure random bytes");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 async fn reconcile_deployment(
@@ -1310,7 +1302,6 @@ async fn update_status(
     instance: &Sonarr,
     tls: Option<&TlsState>,
 ) -> Result<(bool, SonarrStatus)> {
-    let instances: Api<Sonarr> = Api::namespaced(client.clone(), namespace);
     let name = instance.name_any();
 
     // Check deployment status
@@ -1414,14 +1405,7 @@ async fn update_status(
         host_config: instance.status.as_ref().and_then(|s| s.host_config.clone()),
     };
 
-    let status_patch = serde_json::json!({
-        "status": status
-    });
-
-    instances
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await
-        .map_err(Error::KubeError)?;
+    patch_status::<Sonarr, _>(client, namespace, &name, &status).await?;
 
     Ok((ready, status))
 }

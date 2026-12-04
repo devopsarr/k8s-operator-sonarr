@@ -17,8 +17,9 @@ use crate::Context;
 use crate::crds::naming_config::{SonarrNamingConfig, SonarrNamingConfigStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrNamingConfig controller

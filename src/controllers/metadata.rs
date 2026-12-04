@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -13,8 +12,9 @@ use crate::crds::metadata::MetadataType;
 use crate::crds::{SonarrMetadata, SonarrMetadataStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrMetadata controller
@@ -75,7 +75,6 @@ async fn reconcile_apply(metadata: Arc<SonarrMetadata>, ctx: Arc<Context>) -> Re
     };
 
     // Update status
-    let api: Api<SonarrMetadata> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = metadata
         .status
         .as_ref()
@@ -92,9 +91,7 @@ async fn reconcile_apply(metadata: Arc<SonarrMetadata>, ctx: Arc<Context>) -> Re
         observed_generation: metadata.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    api.patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrMetadata, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

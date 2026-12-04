@@ -73,23 +73,17 @@ pub enum DownloadClientType {
     Deluge,
     Flood,
     Hadouken,
-    #[serde(rename = "Nzbget")]
     NzbGet,
-    #[serde(rename = "Nzbvortex")]
     NzbVortex,
     Pneumatic,
-    #[serde(rename = "QBittorrent")]
     QBittorrent,
-    #[serde(rename = "RTorrent")]
     RTorrent,
-    #[serde(rename = "Sabnzbd")]
     SABnzbd,
     TorrentBlackhole,
     TorrentDownloadStation,
     Transmission,
     UsenetBlackhole,
     UsenetDownloadStation,
-    #[serde(rename = "UTorrent")]
     UTorrent,
     Vuze,
 }

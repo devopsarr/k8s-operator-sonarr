@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use serde_json::{Map, Value};
@@ -14,8 +13,9 @@ use crate::crds::download_client::{DownloadClientConfig, DownloadClientType};
 use crate::crds::{SonarrDownloadClient, SonarrDownloadClientStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{read_secret, ready_condition, update_conditions};
 
 /// Start the SonarrDownloadClient controller
@@ -121,7 +121,6 @@ async fn reconcile_apply(dc: Arc<SonarrDownloadClient>, ctx: Arc<Context>) -> Re
     };
 
     // Update status
-    let clients_api: Api<SonarrDownloadClient> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = dc
         .status
         .as_ref()
@@ -138,10 +137,7 @@ async fn reconcile_apply(dc: Arc<SonarrDownloadClient>, ctx: Arc<Context>) -> Re
         observed_generation: dc.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    clients_api
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrDownloadClient, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

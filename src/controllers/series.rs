@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::{info, warn};
@@ -13,8 +12,9 @@ use crate::crds::series::{MonitorType, SeriesType};
 use crate::crds::{SonarrSeries, SonarrSeriesStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrSeries controller
@@ -111,7 +111,6 @@ async fn reconcile_apply(series: Arc<SonarrSeries>, ctx: Arc<Context>) -> Result
     };
 
     // Update status
-    let series_api_k8s: Api<SonarrSeries> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = series
         .status
         .as_ref()
@@ -144,10 +143,7 @@ async fn reconcile_apply(series: Arc<SonarrSeries>, ctx: Arc<Context>) -> Result
         series_status: sonarr_series.status.map(|s| format!("{:?}", s)),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    series_api_k8s
-        .patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrSeries, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }

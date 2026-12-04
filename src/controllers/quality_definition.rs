@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use kube::api::{Api, Patch, PatchParams};
 use kube::runtime::controller::Action;
 use kube::{Client, ResourceExt};
 use tracing::info;
@@ -12,8 +11,9 @@ use crate::Context;
 use crate::crds::{SonarrQualityDefinition, SonarrQualityDefinitionStatus};
 use crate::error::{Error, Result};
 
-use super::tag::get_sonarr_config;
-use super::traits::{REQUEUE_DURATION, reconcile_with_finalizer, run_controller};
+use super::traits::{
+    REQUEUE_DURATION, get_sonarr_config, patch_status, reconcile_with_finalizer, run_controller,
+};
 use super::{ready_condition, update_conditions};
 
 /// Start the SonarrQualityDefinition controller
@@ -83,7 +83,6 @@ async fn reconcile_apply(qd: Arc<SonarrQualityDefinition>, ctx: Arc<Context>) ->
     };
 
     // Update status
-    let api: Api<SonarrQualityDefinition> = Api::namespaced(client.clone(), &namespace);
     let mut conditions = qd
         .status
         .as_ref()
@@ -104,9 +103,7 @@ async fn reconcile_apply(qd: Arc<SonarrQualityDefinition>, ctx: Arc<Context>) ->
         observed_generation: qd.metadata.generation.unwrap_or(0),
     };
 
-    let status_patch = serde_json::json!({ "status": status });
-    api.patch_status(&name, &PatchParams::default(), &Patch::Merge(&status_patch))
-        .await?;
+    patch_status::<SonarrQualityDefinition, _>(client, &namespace, &name, &status).await?;
 
     Ok(Action::requeue(REQUEUE_DURATION))
 }
