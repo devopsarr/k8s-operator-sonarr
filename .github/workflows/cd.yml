@@ -186,7 +186,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Docker meta
         id: meta
@@ -264,7 +264,7 @@ jobs:
           token: ${{ steps.DevOpsArrBOT.outputs.token }}
 
       - uses: azure/setup-helm@v4
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@v4.1.4
 
       # cosign resolves the OCI ref via ~/.docker/config.json;
       # `helm registry login` does not populate that path, so we need
