@@ -4,7 +4,7 @@ description: >-
   A Kubernetes operator for managing Sonarr instances and their configuration
   via Custom Resources
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: 0.1.0
 kubeVersion: '>=1.28.0-0'
 home: https://github.com/devopsarr/k8s-operator-sonarr
