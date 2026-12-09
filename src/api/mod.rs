@@ -100,8 +100,8 @@ mod tests {
     const URL: &str = "http://sonarr.media.svc:8989";
 
     fn factory() -> SonarrClientFactory {
-        // reqwest is built with rustls-no-provider; main.rs installs ring in production
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // reqwest is built with rustls-no-provider; main.rs installs aws-lc-rs in production
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         SonarrClientFactory::new()
     }
 

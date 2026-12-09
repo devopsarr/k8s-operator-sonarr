@@ -6,8 +6,8 @@ use sonarr_operator::{Context, api, controllers};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Install the ring crypto provider for rustls
-    rustls::crypto::ring::default_provider()
+    // Install the aws-lc-rs crypto provider for rustls
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("Failed to install rustls crypto provider");
 
