@@ -26,7 +26,7 @@ pub const SONARR_SERVICE_PORT: u16 = 8989;
 /// Create a Kubernetes client
 pub async fn e2e_client() -> Client {
     // Same rustls provider the operator installs in main.rs; ignore "already installed"
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     Client::try_default()
         .await
         .expect("Failed to create Kubernetes client - is your kubeconfig configured?")

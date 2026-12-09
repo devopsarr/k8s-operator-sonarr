@@ -2,7 +2,10 @@ FROM rust:1.100-slim-bookworm AS builder
 
 WORKDIR /app
 
-# No system dependencies needed - project uses rustls
+# aws-lc-rs (rustls crypto provider) requires cmake and a C compiler
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cmake pkg-config && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy manifests
 COPY Cargo.toml Cargo.lock ./
